@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
-import type { LogicalType, ProfileTable, PublishedSchema, WireValue } from '@sync-link/protocol';
+import { SYNC_LOG_KINDS, type LogicalType, type ProfileTable, type PublishedSchema, type SyncLogDetails, type WireValue } from '@sync-link/protocol';
 
 /**
  * The server's own configuration database (config.db). The business data lives in the target
@@ -152,6 +152,11 @@ export const devices = sqliteTable(
     syncedVersion: integer('synced_version'),
     /** Last handshake or pull. */
     lastSyncAt: integer('last_sync_at', { mode: 'timestamp_ms' }),
+    /**
+     * Change counter the device has pulled up to (handshake, last pull page). Pruning keeps the
+     * recorded deletes devices still need; for that only, correctness never depends on it.
+     */
+    syncCursor: integer('sync_cursor'),
   },
   (t) => [
     uniqueIndex('devices_user_client_uq').on(t.userId, t.clientId),
@@ -159,6 +164,33 @@ export const devices = sqliteTable(
   ],
 );
 export type DeviceRow = typeof devices.$inferSelect;
+
+/**
+ * What devices did (docs/administration.md, "Sync log"): sign-ins, handshakes, pushes, pulls with
+ * changes, finished snapshots and every failed request. Kept SYNC_LOG_DAYS days. Device and user
+ * are copied, not referenced: entries stay when they are deleted.
+ */
+export const syncLog = sqliteTable(
+  'sync_log',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    at: integer('at', { mode: 'timestamp_ms' }).notNull().default(now),
+    kind: text('kind', { enum: SYNC_LOG_KINDS }).notNull(),
+    ok: integer('ok', { mode: 'boolean' }).notNull(),
+    status: integer('status').notNull(),
+    code: text('code'),
+    message: text('message'),
+    deviceId: text('device_id'),
+    deviceName: text('device_name').notNull().default(''),
+    userId: text('user_id'),
+    username: text('username').notNull().default(''),
+    ip: text('ip').notNull().default(''),
+    durationMs: integer('duration_ms').notNull(),
+    details: text('details', { mode: 'json' }).$type<SyncLogDetails>(),
+  },
+  (t) => [index('sync_log_at_idx').on(t.at), index('sync_log_device_idx').on(t.deviceId, t.id), index('sync_log_user_idx').on(t.userId, t.id)],
+);
+export type SyncLogRow = typeof syncLog.$inferSelect;
 
 /** A device value and its column type, as conflicts keep them. */
 export interface TypedWireValue {

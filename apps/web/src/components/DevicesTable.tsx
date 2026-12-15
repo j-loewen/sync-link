@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { ActionIcon, Anchor, Badge, Menu, Table, Text, Tooltip } from '@mantine/core';
+import { ActionIcon, Anchor, Badge, Box, Group, Menu, Table, Text, Tooltip } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconBan, IconCircleCheck, IconDots, IconPlugConnectedX } from '@tabler/icons-react';
-import { Link } from '@tanstack/react-router';
+import { IconAlertTriangle, IconBan, IconCircleCheck, IconDots, IconListDetails, IconPlugConnectedX } from '@tabler/icons-react';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import type { DeviceDto } from '@sync-link/protocol';
 import { errorMessage } from '../api';
@@ -15,6 +15,7 @@ export function DevicesTable({ devices, showUser }: { devices: DeviceDto[]; show
   const { t } = useTranslation();
   const update = useUpdateDevice();
   const revoke = useRevokeDevice();
+  const navigate = useNavigate();
   const [revoking, setRevoking] = useState<DeviceDto | null>(null);
   const failed = (err: unknown) => notifications.show({ color: 'red', message: errorMessage(err) });
 
@@ -44,9 +45,14 @@ export function DevicesTable({ devices, showUser }: { devices: DeviceDto[]; show
             {devices.map((d) => (
               <Table.Tr key={d.id}>
                 <Table.Td>
-                  <Tooltip label={t('devices.installationId', { id: d.clientId })}>
-                    <Text size="sm">{d.name}</Text>
-                  </Tooltip>
+                  <Group gap={8} wrap="nowrap">
+                    <Tooltip label={d.online ? t('devices.online') : t('devices.offline')}>
+                      <Box w={8} h={8} style={{ borderRadius: '50%', flexShrink: 0 }} bg={d.online ? 'teal.6' : 'gray.4'} />
+                    </Tooltip>
+                    <Tooltip label={t('devices.installationId', { id: d.clientId })}>
+                      <Text size="sm">{d.name}</Text>
+                    </Tooltip>
+                  </Group>
                 </Table.Td>
                 {showUser && (
                   <Table.Td>
@@ -77,15 +83,30 @@ export function DevicesTable({ devices, showUser }: { devices: DeviceDto[]; show
                   </Tooltip>
                 </Table.Td>
                 <Table.Td>
-                  {d.blocked ? (
-                    <Badge color="red" variant="light">
-                      {t('devices.blocked')}
-                    </Badge>
-                  ) : (
-                    <Badge color="teal" variant="light">
-                      {t('devices.active')}
-                    </Badge>
-                  )}
+                  <Group gap={6} wrap="nowrap">
+                    {d.blocked ? (
+                      <Badge color="red" variant="light">
+                        {t('devices.blocked')}
+                      </Badge>
+                    ) : (
+                      <Badge color="teal" variant="light">
+                        {t('devices.active')}
+                      </Badge>
+                    )}
+                    {d.lastError && (
+                      <Tooltip label={t('devices.lastError', { time: timeAgo(d.lastError.at), error: d.lastError.message ?? d.lastError.code ?? '' })} multiline maw={360}>
+                        <ActionIcon
+                          variant="subtle"
+                          color="red"
+                          size="sm"
+                          aria-label={t('devices.showLog')}
+                          onClick={() => void navigate({ to: '/sync-log', search: { deviceId: d.id } })}
+                        >
+                          <IconAlertTriangle size={16} />
+                        </ActionIcon>
+                      </Tooltip>
+                    )}
+                  </Group>
                 </Table.Td>
                 <Table.Td>
                   <Menu position="bottom-end">
@@ -95,6 +116,9 @@ export function DevicesTable({ devices, showUser }: { devices: DeviceDto[]; show
                       </ActionIcon>
                     </Menu.Target>
                     <Menu.Dropdown>
+                      <Menu.Item leftSection={<IconListDetails size={16} />} onClick={() => void navigate({ to: '/sync-log', search: { deviceId: d.id } })}>
+                        {t('devices.showLog')}
+                      </Menu.Item>
                       {d.blocked ? (
                         <Menu.Item leftSection={<IconCircleCheck size={16} />} onClick={() => update.mutate({ id: d.id, blocked: false }, { onError: failed })}>
                           {t('devices.unblock')}

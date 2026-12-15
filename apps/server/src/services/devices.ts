@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq, sql } from 'drizzle-orm';
-import type { DeviceDto, UpdateDeviceInput } from '@sync-link/protocol';
+import type { DeviceDto, SyncLogEntryDto, UpdateDeviceInput } from '@sync-link/protocol';
 import type { Db } from '../db';
 import { devices, profiles, syncUsers, type DeviceRow, type SyncUserRow } from '../db/schema';
 import { forbidden, notFound, unauthorized } from '../lib/errors';
 import { hashToken, newToken } from '../lib/tokens';
+import { lastErrors } from './sync-log';
 
 const listQuery = (db: Db) =>
   db
@@ -13,7 +14,16 @@ const listQuery = (db: Db) =>
     .innerJoin(syncUsers, eq(syncUsers.id, devices.userId))
     .leftJoin(profiles, eq(profiles.id, devices.syncedProfileId));
 
-function toDto({ device: d, username, profileName }: { device: DeviceRow; username: string; profileName: string | null }): DeviceDto {
+type ListRow = { device: DeviceRow; username: string; profileName: string | null };
+
+/** What the device list adds to the stored devices: live connections and the latest failures. */
+export interface DeviceStatus {
+  online: ReadonlySet<string>;
+  lastErrors: ReadonlyMap<string, SyncLogEntryDto>;
+}
+
+function toDto({ device: d, username, profileName }: ListRow, status: DeviceStatus): DeviceDto {
+  const error = status.lastErrors.get(d.id);
   return {
     id: d.id,
     userId: d.userId,
@@ -28,31 +38,38 @@ function toDto({ device: d, username, profileName }: { device: DeviceRow; userna
     lastIp: d.lastIp,
     synced: d.syncedProfileId !== null && d.syncedVersion !== null ? { profileId: d.syncedProfileId, profileName, version: d.syncedVersion } : null,
     lastSyncAt: d.lastSyncAt?.toISOString() ?? null,
+    online: status.online.has(d.id),
+    lastError: error ? { at: error.at, kind: error.kind, code: error.code, message: error.message } : null,
   };
 }
 
-/** All devices, or those of one user; most recently seen first. */
-export function listDevices(db: Db, userId?: string): DeviceDto[] {
-  const q = listQuery(db);
-  return (userId ? q.where(eq(devices.userId, userId)) : q)
-    .orderBy(sql`${devices.lastSeenAt} is null`, desc(devices.lastSeenAt), desc(devices.createdAt))
-    .all()
-    .map(toDto);
+function withStatus(db: Db, rows: ListRow[], online: ReadonlySet<string>): DeviceDto[] {
+  const status = { online, lastErrors: lastErrors(db, rows.map((r) => r.device.id)) };
+  return rows.map((r) => toDto(r, status));
 }
 
-function getDevice(db: Db, id: string): DeviceDto {
+/** All devices, or those of one user; most recently seen first. `online`: devices connected live. */
+export function listDevices(db: Db, userId: string | undefined, online: ReadonlySet<string>): DeviceDto[] {
+  const q = listQuery(db);
+  const rows = (userId ? q.where(eq(devices.userId, userId)) : q)
+    .orderBy(sql`${devices.lastSeenAt} is null`, desc(devices.lastSeenAt), desc(devices.createdAt))
+    .all();
+  return withStatus(db, rows, online);
+}
+
+function getDevice(db: Db, id: string, online: ReadonlySet<string>): DeviceDto {
   const row = listQuery(db).where(eq(devices.id, id)).get();
   if (!row) throw notFound('No such device', 'device_not_found');
-  return toDto(row);
+  return withStatus(db, [row], online)[0]!;
 }
 
-export function updateDevice(db: Db, id: string, input: UpdateDeviceInput): DeviceDto {
-  getDevice(db, id);
+export function updateDevice(db: Db, id: string, input: UpdateDeviceInput, online: ReadonlySet<string>): DeviceDto {
+  getDevice(db, id, online);
   db.update(devices)
     .set({ ...(input.blocked !== undefined && { blocked: input.blocked }), ...(input.name !== undefined && { name: input.name }) })
     .where(eq(devices.id, id))
     .run();
-  return getDevice(db, id);
+  return getDevice(db, id, online);
 }
 
 /** Revokes a device: its token stops working; it can sign in again (unlike a blocked one, which stays). */

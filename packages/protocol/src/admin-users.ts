@@ -89,6 +89,10 @@ export interface DeviceDto {
   synced: { profileId: string; profileName: string | null; version: number } | null;
   /** Last handshake or completed pull. */
   lastSyncAt: string | null;
+  /** Connected for live notifications right now. */
+  online: boolean;
+  /** The device's latest request failed: when and why (cleared by the next successful one). */
+  lastError: { at: string; kind: string; code: string | null; message: string | null } | null;
 }
 
 /** PATCH /api/devices/:id */

@@ -35,6 +35,13 @@ export interface AppConfig {
    * (LIVE_POLL_SECONDS: seconds, decimals allowed, 0.1–300).
    */
   livePollMs: number;
+  /** Days the sync log keeps its entries (SYNC_LOG_DAYS, 1–3650). */
+  syncLogDays: number;
+  /**
+   * Recorded deletes are pruned once every device that synchronized in this many days has pulled
+   * them (TRACKING_KEEP_DAYS, 1–3650); devices away longer load their tables again.
+   */
+  trackingKeepDays: number;
 }
 
 function bool(value: string | undefined, fallback: boolean): boolean {
@@ -53,6 +60,14 @@ function seconds(env: NodeJS.ProcessEnv, name: string, fallback: number, min: nu
   const n = Number(raw);
   if (!Number.isFinite(n) || n < min || n > max) throw new Error(`${name} must be a number of seconds from ${min} to ${max}, got "${raw}"`);
   return Math.round(n * 1000);
+}
+
+function days(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
+  const raw = env[name]?.trim();
+  if (!raw) return fallback;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 1 || n > 3650) throw new Error(`${name} must be a whole number of days from 1 to 3650, got "${raw}"`);
+  return n;
 }
 
 function port(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
@@ -96,5 +111,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     webDist: env.WEB_DIST,
     logLevel: env.LOG_LEVEL ?? 'info',
     livePollMs: seconds(env, 'LIVE_POLL_SECONDS', 2, 0.1, 300),
+    syncLogDays: days(env, 'SYNC_LOG_DAYS', 30),
+    trackingKeepDays: days(env, 'TRACKING_KEEP_DAYS', 30),
   };
 }

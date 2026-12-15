@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { TFunction } from 'i18next';
 import { ActionIcon, Alert, Anchor, Badge, Button, Card, Code, Group, Loader, Menu, Stack, Table, Text, TextInput, Title, Tooltip } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconAlertTriangle, IconDots, IconSearch, IconTrash } from '@tabler/icons-react';
+import { IconAlertTriangle, IconDots, IconEraser, IconSearch, IconTrash } from '@tabler/icons-react';
 import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import type { TrackingTableDto } from '@sync-link/protocol';
@@ -10,6 +10,7 @@ import { errorMessage } from '../api';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { useDatabaseStatus } from '../database';
 import { timeAgo } from '../lib/format';
+import { usePrune } from '../monitoring';
 import { useInstallTracking, useRemoveTracking, useTracking, useUninstallTracking } from '../tracking';
 
 type State = TrackingTableDto['state'];
@@ -54,6 +55,7 @@ export function TrackingPage() {
   const install = useInstallTracking();
   const uninstall = useUninstallTracking();
   const removeAll = useRemoveTracking();
+  const prune = usePrune();
   const [search, setSearch] = useState('');
   const [stopping, setStopping] = useState<TrackingTableDto | null>(null);
   const [removing, setRemoving] = useState(false);
@@ -96,6 +98,11 @@ export function TrackingPage() {
                     </Badge>
                     {data.version !== null && <Text size="sm">{t('tracking.version', { version: data.version })}</Text>}
                   </Group>
+                  {data.prunedVersion > 0 && (
+                    <Text size="xs" c="dimmed">
+                      {t('tracking.prunedVersion', { version: data.prunedVersion })}
+                    </Text>
+                  )}
                   {data.installationId && (
                     <Text size="xs" c="dimmed">
                       {t('tracking.installationId')} <Code>{data.installationId}</Code>
@@ -121,6 +128,20 @@ export function TrackingPage() {
                       </ActionIcon>
                     </Menu.Target>
                     <Menu.Dropdown>
+                      <Menu.Item
+                        leftSection={<IconEraser size={16} />}
+                        onClick={() =>
+                          prune.mutate(undefined, {
+                            onSuccess: (r) =>
+                              notifications.show(
+                                r.ok ? { color: 'teal', message: t('tracking.pruned', { count: r.removed }) } : { color: 'red', message: r.error ?? '' },
+                              ),
+                            onError: notifyError,
+                          })
+                        }
+                      >
+                        {t('tracking.prune')}
+                      </Menu.Item>
                       <Menu.Item color="red" leftSection={<IconTrash size={16} />} onClick={() => setRemoving(true)}>
                         {t('tracking.removeAll')}
                       </Menu.Item>
@@ -145,6 +166,11 @@ export function TrackingPage() {
                       <Table.Th>{t('tracking.stateLabel')}</Table.Th>
                       <Table.Th>{t('tracking.profiles')}</Table.Th>
                       <Table.Th>{t('tracking.lastChange')}</Table.Th>
+                      <Table.Th>
+                        <Tooltip label={t('tracking.deletesKeptHint')} multiline w={320}>
+                          <span>{t('tracking.deletesKept')}</span>
+                        </Tooltip>
+                      </Table.Th>
                       <Table.Th />
                     </Table.Tr>
                   </Table.Thead>
@@ -184,6 +210,11 @@ export function TrackingPage() {
                           <Table.Td>
                             <Text size="sm" c="dimmed">
                               {row.state === 'not_tracked' ? '' : row.lastChangeAt ? timeAgo(row.lastChangeAt) : t('tracking.noChanges')}
+                            </Text>
+                          </Table.Td>
+                          <Table.Td>
+                            <Text size="sm" c="dimmed">
+                              {row.deletedRows ?? ''}
                             </Text>
                           </Table.Td>
                           <Table.Td>

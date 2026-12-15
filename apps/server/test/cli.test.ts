@@ -7,6 +7,7 @@ import { loadConfig } from '../src/config';
 import { openConfigDb } from '../src/db';
 import { buildAdminApp } from '../src/admin-app';
 import { LiveHub } from '../src/live/hub';
+import { Maintenance } from '../src/services/maintenance';
 import { UserSource } from '../src/services/user-source';
 import { createLogger } from '../src/logger';
 import { TargetDb } from '../src/target/target-db';
@@ -30,7 +31,7 @@ function adminApp(config: ReturnType<typeof loadConfig>, db: ReturnType<typeof o
   const log = createLogger(config);
   const target = new TargetDb(undefined, log);
   const live = new LiveHub(db, target, log, { pollMs: 1000 });
-  return buildAdminApp(config, db, target, log, { live, userSource: new UserSource(db, target, live, log) });
+  return buildAdminApp(config, db, target, log, { live, userSource: new UserSource(db, target, live, log), maintenance: new Maintenance(db, target, config, log) });
 }
 
 describe('cli', () => {

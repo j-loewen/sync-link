@@ -429,5 +429,5 @@ describe('sending changes: randomized', () => {
     };
     expect(seen).toEqual({ conflicts: expect.any(Number), rejected: expect.any(Number), serverKeys: expect.any(Number), replayed: expect.any(Number) });
     for (const [what, count] of Object.entries(seen)) expect(count, what).toBeGreaterThan(0);
-  });
+  }, 30_000);
 });

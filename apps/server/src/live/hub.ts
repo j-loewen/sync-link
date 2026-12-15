@@ -88,6 +88,11 @@ export class LiveHub {
     return this.byDevice.size;
   }
 
+  /** Ids (devices.id) of the devices connected now. */
+  onlineDevices(): ReadonlySet<string> {
+    return new Set(this.byDevice.keys());
+  }
+
   /** Takes a new WebSocket (GET /sync/v1/live). Listeners are attached right away, so no message is lost. */
   accept(socket: WebSocket, req: FastifyRequest) {
     if (this.closed) {

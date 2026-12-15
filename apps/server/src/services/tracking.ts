@@ -36,14 +36,15 @@ export async function trackingOverview(db: Db, target: TargetDb): Promise<Tracki
       hasPrimaryKey: t.primaryKey.length > 0,
       sinceVersion: tr?.sinceVersion ?? null,
       lastChangeAt: tr?.lastChangeAt ?? null,
+      deletedRows: tr?.deletedRows ?? null,
       profiles: usage.get(key(t)) ?? [],
     };
   });
   for (const tr of tracked.values()) {
-    tables.push({ schema: tr.schema, name: tr.name, state: tr.state, hasPrimaryKey: false, sinceVersion: tr.sinceVersion, lastChangeAt: tr.lastChangeAt, profiles: usage.get(key(tr)) ?? [] });
+    tables.push({ schema: tr.schema, name: tr.name, state: tr.state, hasPrimaryKey: false, sinceVersion: tr.sinceVersion, lastChangeAt: tr.lastChangeAt, deletedRows: tr.deletedRows, profiles: usage.get(key(tr)) ?? [] });
   }
   tables.sort((a, b) => a.name.localeCompare(b.name));
-  return { installed: info.installed, installationId: info.installationId, version: info.version, problem: info.problem, tables };
+  return { installed: info.installed, installationId: info.installationId, version: info.version, prunedVersion: info.prunedVersion, problem: info.problem, tables };
 }
 
 /** Tracks (or repairs) tables, one after the other. */

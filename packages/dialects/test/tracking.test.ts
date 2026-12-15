@@ -51,7 +51,7 @@ const slObjects = (db: Database.Database) =>
 describe('sqlite tracking: installing', () => {
   it('is not installed in a fresh database', async () => {
     const { d } = await setUp();
-    expect(await d.trackingStatus()).toEqual({ installed: false, installationId: null, version: null, objectsVersion: null, problem: null, tables: [] });
+    expect(await d.trackingStatus()).toEqual({ installed: false, installationId: null, version: null, objectsVersion: null, prunedVersion: 0, problem: null, tables: [] });
   });
 
   it('creates its objects and reports the table', async () => {
@@ -72,7 +72,7 @@ describe('sqlite tracking: installing', () => {
     expect(status).toMatchObject({ installed: true, version: 1, objectsVersion: 1, problem: null });
     expect(status.installationId).toMatch(/^[0-9a-f-]{36}$/);
     expect(status.tables).toEqual([
-      { schema: null, name: 'customers', state: 'ok', keyColumns: ['id'], sinceVersion: 1, installedAt: expect.any(String), lastChangeAt: null },
+      { schema: null, name: 'customers', state: 'ok', keyColumns: ['id'], sinceVersion: 1, installedAt: expect.any(String), lastChangeAt: null, deletedRows: 0 },
     ]);
     // Its own tables stay out of the schema; the database's settings are untouched.
     expect((await d.introspect()).tables.map((t) => t.name)).not.toContain('_sl_state');
@@ -360,5 +360,32 @@ describe('sqlite: what changed, for live notifications', () => {
     expect(changed.tables).toEqual([{ table: { schema: null, name: 'customers' }, origins: expect.arrayContaining([null, 'device-1']) }]);
     expect((await d.changedSince(3)).tables).toEqual([{ table: { schema: null, name: 'customers' }, origins: ['device-1'] }]);
     expect((await d.changedSince(4)).tables).toEqual([]);
+  });
+});
+
+describe('sqlite: pruning recorded deletes', () => {
+  it('removes deletes up to a version, keeps the rest and remembers how far it pruned', async () => {
+    const { d, app } = await setUp();
+    expect(await d.pruneDeleted(10)).toBe(0); // nothing installed: nothing to do
+    await d.installTracking({ schema: null, name: 'products' }); // version 1
+    app.prepare(`INSERT INTO products (sku, name, price, stock) VALUES ('X-1', 'One', 1, 1), ('X-2', 'Two', 2, 2)`).run(); // 2, 3
+    app.prepare(`DELETE FROM products WHERE sku = 'X-1'`).run(); // 4
+    app.prepare(`UPDATE products SET stock = 5 WHERE sku = 'X-2'`).run(); // 5
+    app.prepare(`DELETE FROM products WHERE sku = 'X-2'`).run(); // 6
+    let status = await d.trackingStatus();
+    expect(status.prunedVersion).toBe(0);
+    expect(status.tables[0]!.deletedRows).toBe(2);
+
+    expect(await d.pruneDeleted(5)).toBe(1);
+    status = await d.trackingStatus();
+    expect(status.prunedVersion).toBe(5);
+    expect(status.tables[0]!.deletedRows).toBe(1);
+    expect(track(app, 'products').map((r) => [r.sku, r._sl_version, r._sl_deleted])).toEqual([['X-2', 6, 1]]);
+
+    // Never goes back, and a later pull from 5 still sees the remaining delete.
+    expect(await d.pruneDeleted(3)).toBe(0);
+    expect((await d.trackingStatus()).prunedVersion).toBe(5);
+    const changes = await d.readChanges([{ table: { schema: null, name: 'products' }, columns: ['sku'], key: ['sku'], filter: null }], 5, 10);
+    expect(changes.changes.map((c) => [c.key, c.row])).toEqual([[['X-2'], null]]);
   });
 });

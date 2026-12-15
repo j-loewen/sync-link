@@ -155,7 +155,7 @@ export async function handshake(db: Db, target: TargetDb, auth: AuthenticatedDev
   const { version, tracking } = ctx;
 
   if (!version || !tracking) {
-    recordSync(db, auth, null);
+    recordSync(db, auth, null, null);
     return { serverTime, profile: null, reset: from !== null, ops: [], resnapshot: [], tables: {}, installationId: null, cursor: 0, token: ctx.token };
   }
 
@@ -173,13 +173,14 @@ export async function handshake(db: Db, target: TargetDb, auth: AuthenticatedDev
   const current = tracking.version ?? 0;
   const { cursor } = input;
   // Everything is loaded again when the device's data cannot be continued: a new device or one
-  // reset, another database (installation), or a cursor the database never reached (restored backup).
-  const full = !base || input.installationId !== tracking.installationId || cursor === null || cursor > current;
+  // reset, another database (installation), a cursor the database never reached (restored
+  // backup), or one before pruned deletes (the device was away too long to get them).
+  const full = !base || input.installationId !== tracking.installationId || cursor === null || cursor > current || cursor < tracking.prunedVersion;
   const had = full ? new Map<string, string>() : renamedHashes(input.tables, diff.ops);
   const reload = new Set(diff.resnapshot);
   const resnapshot = ctx.pulled.filter((p) => full || reload.has(p.table.name) || had.get(p.table.name) !== p.hash).map((p) => p.table.name);
 
-  recordSync(db, auth, version);
+  recordSync(db, auth, version, full ? current : cursor);
   return {
     serverTime,
     profile: { id: version.profileId, name: ctx.profileName, version: version.version },
@@ -193,11 +194,15 @@ export async function handshake(db: Db, target: TargetDb, auth: AuthenticatedDev
   };
 }
 
-/** For the device list: where the device is and when it last synchronized. */
-function recordSync(db: Db, { device }: AuthenticatedDevice, version: ProfileVersionRow | null | undefined) {
+/**
+ * For the device list: where the device is and when it last synchronized; for pruning: the
+ * counter it pulled up to (undefined: unchanged).
+ */
+function recordSync(db: Db, { device }: AuthenticatedDevice, version: ProfileVersionRow | null | undefined, cursor: number | null | undefined) {
   db.update(devices)
     .set({
       lastSyncAt: new Date(),
+      ...(cursor !== undefined && { syncCursor: cursor }),
       ...(version !== undefined && { syncedProfileId: version?.profileId ?? null, syncedVersion: version?.version ?? null }),
     })
     .where(eq(devices.id, device.id))
@@ -232,7 +237,8 @@ export async function pull(db: Db, target: TargetDb, auth: AuthenticatedDevice, 
   checkToken(ctx, input.token);
   if (!ctx.tracking) return { changes: [], cursor: input.cursor, more: false };
   // A cursor ahead of the database: it was restored from a backup (or replaced) since the handshake.
-  if (input.cursor > (ctx.tracking.version ?? 0)) throw handshakeRequired();
+  // One before pruned deletes: they were removed meanwhile; the handshake loads the tables again.
+  if (input.cursor > (ctx.tracking.version ?? 0) || input.cursor < ctx.tracking.prunedVersion) throw handshakeRequired();
 
   const tables = ctx.pulled.filter((p) => p.tracked);
   const queries: ChangeQuery[] = tables.map(({ table, columns, keyIndexes, filter }) => ({
@@ -256,7 +262,9 @@ export async function pull(db: Db, target: TargetDb, auth: AuthenticatedDevice, 
       changes.push({ table: table.name, op: 'delete', key });
     }
   }
-  if (!recorded.more) recordSync(db, auth, undefined);
+  // Each page is stored by the device with its cursor; "last sync" is the completed pull.
+  if (recorded.more) db.update(devices).set({ syncCursor: recorded.cursor }).where(eq(devices.id, auth.device.id)).run();
+  else recordSync(db, auth, undefined, recorded.cursor);
   return { changes, cursor: recorded.cursor, more: recorded.more };
 }
 

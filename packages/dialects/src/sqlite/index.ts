@@ -307,6 +307,10 @@ export class SqliteDialect implements Dialect {
     });
   }
 
+  async pruneDeleted(upTo: number): Promise<number> {
+    return this.locked((db) => this.guard(() => tracking.pruneDeleted(db, upTo)));
+  }
+
   async removeTracking(): Promise<void> {
     return this.locked(async (db) => {
       this.guard(() => tracking.removeTracking(db));

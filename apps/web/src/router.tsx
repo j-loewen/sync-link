@@ -9,7 +9,10 @@ import { ConflictsPage } from './pages/ConflictsPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { ProfilesPage } from './pages/ProfilesPage';
 import { UserPage } from './pages/UserPage';
+import { SyncLogPage } from './pages/SyncLogPage';
 import { UsersPage } from './pages/UsersPage';
+import { SYNC_LOG_KINDS, type SyncLogKind } from '@sync-link/protocol';
+import type { SyncLogFilter } from './monitoring';
 
 const rootRoute = createRootRoute({ component: Outlet });
 
@@ -51,9 +54,22 @@ const profileRoute = createRoute({
 const trackingRoute = createRoute({ getParentRoute: () => appRoute, path: '/tracking', component: TrackingPage });
 const conflictsRoute = createRoute({ getParentRoute: () => appRoute, path: '/conflicts', component: ConflictsPage });
 const devicesRoute = createRoute({ getParentRoute: () => appRoute, path: '/devices', component: DevicesPage });
+const syncLogRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/sync-log',
+  /** ?deviceId= &kind= &errors=true filter the log. */
+  validateSearch: (search: Record<string, unknown>): SyncLogFilter => ({
+    ...(typeof search.deviceId === 'string' && { deviceId: search.deviceId }),
+    ...(typeof search.kind === 'string' && (SYNC_LOG_KINDS as readonly string[]).includes(search.kind) && { kind: search.kind as SyncLogKind }),
+    ...((search.errors === true || search.errors === 'true') && { errors: true }),
+  }),
+  component: function SyncLogRoute() {
+    return <SyncLogPage filter={syncLogRoute.useSearch()} />;
+  },
+});
 
 export const router = createRouter({
-  routeTree: rootRoute.addChildren([loginRoute, setupRoute, appRoute.addChildren([dashboardRoute, databaseRoute, trackingRoute, usersRoute, userRoute, profilesRoute, profileRoute, devicesRoute, conflictsRoute])]),
+  routeTree: rootRoute.addChildren([loginRoute, setupRoute, appRoute.addChildren([dashboardRoute, databaseRoute, trackingRoute, usersRoute, userRoute, profilesRoute, profileRoute, devicesRoute, syncLogRoute, conflictsRoute])]),
 });
 
 declare module '@tanstack/react-router' {

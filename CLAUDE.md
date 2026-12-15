@@ -26,7 +26,8 @@ apps/server/src/   index.ts (starts both listeners, or runs a cli.ts command), a
                    web UI + /api), sync-app.ts (SYNC_PORT: /sync device protocol), config.ts (all env vars),
                    db/ (config DB), auth/ (passwords, sessions), plugins/, routes/, services/
                    (services/sync.ts = handshake, snapshot, pull; push.ts = applying device changes;
-                   conflicts.ts = the manual conflict queue; user-source.ts = users imported from a query), live/hub.ts (WebSocket notifications:
+                   conflicts.ts = the manual conflict queue; user-source.ts = users imported from a query;
+                   sync-log.ts = what devices did; maintenance.ts = hourly pruning; dashboard.ts), live/hub.ts (WebSocket notifications:
                    change poller, admin events; routes call it after changes devices must hear about)
 apps/server/test/  vitest; helpers.ts has makeApps() and a browser-like client(); fake-device.ts follows
                    the client contract in memory (sync-pull.test.ts compares it with the database)
@@ -75,6 +76,7 @@ samples/           sample.sql: sample business database (`npm run sample-db` cre
 - **A device must be able to continue after any interruption.** The server keeps no per-device progress;
   what makes a device load a table again is the table hash (`services/sync.ts`): anything that changes
   which rows or values a device holds must change the hash. Follow the client contract in docs/protocol.md.
+  Recorded deletes are pruned only up to `_sl_meta.pruned_version`; a cursor below it means a full reload.
 - **A pushed change's result carries the row as the device must hold it**: whatever the server did
   (conflicts, read-only columns, defaults), the device converges without pulling its own changes.
   A batch is applied once (`_sl_batches`, same transaction); permissions always come from the latest

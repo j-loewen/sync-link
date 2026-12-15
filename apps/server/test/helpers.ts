@@ -9,6 +9,7 @@ import { loadConfig } from '../src/config';
 import { openConfigDb } from '../src/db';
 import { createLogger } from '../src/logger';
 import { LiveHub, type LiveOptions } from '../src/live/hub';
+import { Maintenance } from '../src/services/maintenance';
 import { UserSource } from '../src/services/user-source';
 import { buildSyncApp } from '../src/sync-app';
 import { TargetDb } from '../src/target/target-db';
@@ -23,8 +24,9 @@ export async function makeApps(env: Record<string, string> = {}, liveOptions: Pa
   await target.check();
   const live = new LiveHub(db, target, log, { pollMs: config.livePollMs, ...liveOptions });
   const userSource = new UserSource(db, target, live, log);
-  const admin = await buildAdminApp(config, db, target, log, { live, userSource });
-  const sync = await buildSyncApp(config, db, target, log, { live, userSource });
+  const maintenance = new Maintenance(db, target, config, log);
+  const admin = await buildAdminApp(config, db, target, log, { live, userSource, maintenance });
+  const sync = await buildSyncApp(config, db, target, log, { live, userSource, maintenance });
   const close = async () => {
     userSource.stop();
     await Promise.all([admin.close(), sync.close()]);
@@ -32,7 +34,7 @@ export async function makeApps(env: Record<string, string> = {}, liveOptions: Pa
     db.$client.close();
     fs.rmSync(dataDir, { recursive: true, force: true });
   };
-  return { admin, sync, db, config, target, live, userSource, close };
+  return { admin, sync, db, config, target, live, userSource, maintenance, close };
 }
 
 /** A browser-like client of the admin port: keeps its session cookie and sends the CSRF header. */

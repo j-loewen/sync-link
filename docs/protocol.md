@@ -210,7 +210,10 @@ snapshots); a new device sends `null` (`tables`: `{}`).
   the published version says so, or when its hash changed: its filter, the user's variable values
   in it, its columns, or its change tracking (installed, repaired) changed. Everything is listed
   when the device is new, after a `reset`, or when the server's database is another one
-  (`installationId`) or was restored from a backup (the device's cursor is ahead of it).
+  (`installationId`) or was restored from a backup (the device's cursor is ahead of it), or when
+  the device's cursor is older than the recorded deletes the server still keeps (it was away longer
+  than `TRACKING_KEEP_DAYS`, see [administration.md](administration.md#pruning-recorded-deletes)).
+  A `/pull` from such a cursor answers `409 handshake_required`.
 - `tables`: every table the device gets rows of (direction `serverToClient` or `twoWay`) with its
   hash. Hashes are opaque.
 - `cursor`: continue pulling from here. Unchanged unless everything is loaded again.

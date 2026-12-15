@@ -186,7 +186,7 @@ export function removeTracking(db: Database.Database) {
 
 export function trackingStatus(db: Database.Database): TrackingInfo {
   if (!exists(db, 'table', '_sl_meta')) {
-    return { installed: false, installationId: null, version: null, objectsVersion: null, problem: null, tables: [] };
+    return { installed: false, installationId: null, version: null, objectsVersion: null, prunedVersion: 0, problem: null, tables: [] };
   }
   const meta = new Map((db.prepare('SELECT "key", "value" FROM "_sl_meta"').all() as { key: string; value: string }[]).map((r) => [r.key, r.value]));
   const version = exists(db, 'table', '_sl_state') ? (db.prepare('SELECT "version" FROM "_sl_state" WHERE "id" = 1').pluck().get() as number | undefined) : undefined;
@@ -209,13 +209,38 @@ export function trackingStatus(db: Database.Database): TrackingInfo {
     else if (!exists(db, 'table', n.track) || triggerSql(r.table_name, r.track_key, keyColumns).some((t) => triggerText.get(t.name, r.table_name) !== t.sql)) {
       state = 'triggers_missing';
     }
-    const lastChangeAt = exists(db, 'table', n.track)
+    const tracked = exists(db, 'table', n.track);
+    const lastChangeAt = tracked
       ? ((db.prepare(`SELECT "_sl_changed_at" FROM ${quote(n.track)} ORDER BY "_sl_version" DESC LIMIT 1`).pluck().get() as string | undefined) ?? null)
       : null;
-    return { schema: null, name: r.table_name, state, keyColumns, sinceVersion: r.since_version, installedAt: r.installed_at, lastChangeAt };
+    const deletedRows = tracked ? (db.prepare(`SELECT count(*) FROM ${quote(n.track)} WHERE "_sl_deleted" = 1`).pluck().get() as number) : 0;
+    return { schema: null, name: r.table_name, state, keyColumns, sinceVersion: r.since_version, installedAt: r.installed_at, lastChangeAt, deletedRows };
   });
 
-  return { installed: true, installationId: meta.get('installation_id') ?? null, version: version ?? null, objectsVersion, problem, tables };
+  const prunedVersion = Number(meta.get('pruned_version') ?? 0);
+  return { installed: true, installationId: meta.get('installation_id') ?? null, version: version ?? null, objectsVersion, prunedVersion, problem, tables };
+}
+
+/**
+ * Removes recorded deletes up to `upTo` from every tracking table and notes the version in
+ * _sl_meta (pruned_version only grows). Only sync-link's own tables are written; one short
+ * transaction. Without tracking objects it does nothing.
+ */
+export function pruneDeleted(db: Database.Database, upTo: number): number {
+  if (!exists(db, 'table', '_sl_meta') || !exists(db, 'table', '_sl_tables')) return 0;
+  return db
+    .transaction(() => {
+      let removed = 0;
+      for (const r of db.prepare('SELECT "track_key" FROM "_sl_tables"').all() as { track_key: string }[]) {
+        const track = names(r.track_key).track;
+        if (!exists(db, 'table', track)) continue;
+        removed += db.prepare(`DELETE FROM ${quote(track)} WHERE "_sl_deleted" = 1 AND "_sl_version" <= ?`).run(upTo).changes;
+      }
+      const before = Number((db.prepare(`SELECT "value" FROM "_sl_meta" WHERE "key" = 'pruned_version'`).pluck().get() as string | undefined) ?? 0);
+      if (upTo > before) db.prepare(`INSERT OR REPLACE INTO "_sl_meta" ("key", "value") VALUES ('pruned_version', ?)`).run(String(upTo));
+      return removed;
+    })
+    .immediate();
 }
 
 /** The counter, and which tracked tables changed after a version by whom (at most 100 origins per table). */

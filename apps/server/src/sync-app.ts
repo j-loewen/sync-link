@@ -8,6 +8,7 @@ import { installErrorHandler } from './lib/errors';
 import type { AppServices } from './app-services';
 import { syncAuthRoutes } from './routes/sync/auth';
 import { syncDataRoutes } from './routes/sync/data';
+import { installSyncLog } from './services/sync-log';
 import type { TargetDb } from './target/target-db';
 import { childLogger, type Logger } from './logger';
 
@@ -26,6 +27,7 @@ export async function buildSyncApp(config: AppConfig, db: Db, target: TargetDb, 
     bodyLimit: 20 * 1024 * 1024,
   });
   installErrorHandler(app);
+  installSyncLog(app, db);
 
   app.addHook('onSend', async (_req, reply, payload) => {
     reply.header('X-Content-Type-Options', 'nosniff');

@@ -148,9 +148,11 @@ last_seen, blocked) · profiles (draft JSON) · profile_versions (immutable publ
    - 10a ✅ external user source: users from a read-only query on the target database (bcrypt, argon2, sha256
      hashes), refreshed on a timer, on demand and on a failed sign-in; users who disappear are disabled, a
      failing or empty query changes nothing.
-   - 10b sync log, device status (online live), error views, pruning old "deleted" rows of the tracking
-     tables once every device has seen them. Maybe: tables a filter depends on (subqueries), so a change
-     there loads the dependent table again on the devices.
+   - 10b ✅ sync log (with failed sign-ins), device status (online live, last error), dashboard with current
+     problems, hourly pruning of recorded deletes once every device that synchronized in TRACKING_KEEP_DAYS
+     has them (devices away longer load their tables again).
+   - Later: tables a filter depends on (subqueries), so a change there loads the dependent table again on
+     the devices.
    → After this, the server is complete on SQLite. Deploy it on the Linux Docker host.
 11. **PostgreSQL dialect:** the full test suite runs against PG in `docker-compose.dev-dbs.yml` on the Linux host.
 12. **MySQL + MariaDB dialect** (one adapter, version quirks handled inside it).

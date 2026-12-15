@@ -1,6 +1,6 @@
 import { AppShell, Badge, Burger, Center, Group, Loader, Menu, NavLink, UnstyledButton, Text } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import { IconActivity, IconArrowsDiff, IconChevronDown, IconDatabase, IconDeviceMobile, IconKey, IconLayoutDashboard, IconLogout, IconUserShield, IconTableOptions, IconUsers } from '@tabler/icons-react';
+import { IconActivity, IconArrowsDiff, IconChevronDown, IconDatabase, IconDeviceMobile, IconKey, IconLayoutDashboard, IconListDetails, IconLogout, IconUserShield, IconTableOptions, IconUsers } from '@tabler/icons-react';
 import { Link, Navigate, Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { useLogout, useMe } from '../auth';
@@ -17,6 +17,7 @@ const NAV = [
   { to: '/users', labelKey: 'nav.users', icon: IconUsers },
   { to: '/profiles', labelKey: 'nav.profiles', icon: IconTableOptions },
   { to: '/devices', labelKey: 'nav.devices', icon: IconDeviceMobile },
+  { to: '/sync-log', labelKey: 'nav.syncLog', icon: IconListDetails },
   { to: '/conflicts', labelKey: 'nav.conflicts', icon: IconArrowsDiff },
 ] as const;
 

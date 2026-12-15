@@ -165,6 +165,18 @@ tables of profiles that need it.
 - The **change counter** counts every recorded change. The **installation** id changes when the
   objects are removed and installed again; devices then load everything again.
 
+### Pruning recorded deletes
+
+A tracking table keeps one row per changed row; for a deleted row it is the only trace of the
+delete, so devices learn about it. Once every device that still synchronizes has pulled a delete,
+the row is no longer needed: every hour sync-link removes those (**Deletes kept** shows how many
+each table has; **⋯ → Prune recorded deletes now** does it at once).
+
+"Every device that still synchronizes" means the devices that synchronized a profile within
+`TRACKING_KEEP_DAYS` (30 by default) and are not blocked. One device that stays away does not
+keep deletes forever: when it comes back after more than `TRACKING_KEEP_DAYS`, it loads its
+tables again instead of pulling changes. Nothing is lost either way.
+
 ## Conflicts
 
 Conflicts with the policy *Decide manually* wait on **Conflicts** (the number in the navigation
@@ -193,3 +205,25 @@ load again only the tables whose rows changed for them: a new table or column, a
 values of the user's variables, a repaired tracking. Assigning another profile makes them start over.
 
 Changing a user's password does not sign out their devices; revoke them if needed.
+
+The dot before a device's name is green while it is **connected live** (it is told at once about
+new changes). A red warning sign in **Status** means its latest request failed; the tooltip says
+why, a click opens its entries in the sync log.
+
+## Dashboard
+
+The **Dashboard** lists what needs attention now: the database cannot be used, tables devices get
+are not tracked, the user source fails, conflicts wait for a decision, devices had failed requests in
+the last 24 hours. Below it are the numbers of the last 24 hours: devices online and synchronized,
+syncs, pushes, pulled changes, failures and failed sign-ins.
+
+## Sync log
+
+**Sync log** shows what devices did, newest first: sign-ins (also failed ones, with the username
+typed and the address), sync starts with the profile version and the tables loaded again, every
+table loaded, pulls that brought changes, sent changes with what became of them, and every failed
+request with its error. Filter it by device, by kind, or to failures only. Pulls that found nothing
+new are not logged. A "handshake_required" answer is part of the protocol (the device starts its
+sync again) and not counted as a failure.
+
+Entries are kept for `SYNC_LOG_DAYS` (30 by default).

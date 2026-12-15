@@ -79,10 +79,10 @@ An `INTEGER PRIMARY KEY` column is SQLite's row id: the database assigns it ("au
 
 | Object | What it is |
 |---|---|
-| `_sl_meta` | Installation id and the version of these objects |
+| `_sl_meta` | Installation id, the version of these objects, and how far recorded deletes were pruned (`pruned_version`) |
 | `_sl_state` | One row: the change counter, and the origin of sync-link's own writes |
 | `_sl_tables` | The tracked tables |
-| `_sl_track_<table>` | One row per changed row of the table: its key, the counter value of its last change, deleted or not, origin, time |
+| `_sl_track_<table>` | One row per changed row of the table: its key, the counter value of its last change, deleted or not, origin, time. Rows of deleted rows are pruned once devices have them (hourly) |
 | `_sl_ins_<table>`, `_sl_upd_<table>`, `_sl_del_<table>` | AFTER INSERT / UPDATE / DELETE triggers of the table |
 
 - The triggers record the changes of **every** application. They make each write a little slower

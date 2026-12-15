@@ -42,12 +42,12 @@ export async function userRoutes(app: FastifyInstance, { db, live }: { db: Db; l
   });
   app.get<IdParams>('/api/users/:id/devices', async (req) => {
     getSyncUser(db, req.params.id);
-    return listDevices(db, req.params.id);
+    return listDevices(db, req.params.id, live.onlineDevices());
   });
 
-  app.get('/api/devices', async () => listDevices(db));
+  app.get('/api/devices', async () => listDevices(db, undefined, live.onlineDevices()));
   app.patch<IdParams>('/api/devices/:id', async (req) => {
-    const device = updateDevice(db, req.params.id, parse(updateDeviceSchema, req.body));
+    const device = updateDevice(db, req.params.id, parse(updateDeviceSchema, req.body), live.onlineDevices());
     live.recheck();
     return device;
   });

@@ -230,6 +230,11 @@ export interface Dialect {
   installTracking(table: TableRef): Promise<void>;
   /** Removes a table's triggers and tracking table. */
   uninstallTracking(table: TableRef): Promise<void>;
+  /**
+   * Removes recorded deletes up to a version (every device that keeps pulling has them) and
+   * notes that version as `prunedVersion` (it only grows). Returns how many were removed.
+   */
+  pruneDeleted(upTo: number): Promise<number>;
   /** Removes every sync-link object (`_sl_*`) from the database. */
   removeTracking(): Promise<void>;
   close(): Promise<void>;

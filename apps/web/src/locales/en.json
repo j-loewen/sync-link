@@ -15,6 +15,7 @@
     "database": "Database",
     "users": "Users",
     "devices": "Devices",
+    "syncLog": "Sync log",
     "profiles": "Sync profiles",
     "tracking": "Change tracking",
     "conflicts": "Conflicts"
@@ -40,14 +41,38 @@
     "otherSessionsHint": "All other browsers signed in with this account are signed out."
   },
   "dashboard": {
-    "status": "Status",
-    "server": "Server",
-    "online": "Online",
-    "offline": "Not reachable",
     "nextSteps": "Coming next",
     "stepDatabase": "Connect the database to synchronize (Database page)",
     "stepUsers": "Add sync users and their variables (Users page)",
-    "stepProfiles": "Design what each user's devices receive (Sync profiles page)"
+    "stepProfiles": "Design what each user's devices receive (Sync profiles page)",
+    "allGood": "Nothing needs your attention.",
+    "open": "Open",
+    "devicesOnline": "Devices online",
+    "devicesOnlineHint": "connected live now / all devices",
+    "syncedToday": "Synced in 24 h",
+    "blocked_one": "{{count}} device blocked",
+    "blocked_other": "{{count}} devices blocked",
+    "syncs": "Syncs in 24 h",
+    "pushes_one": "{{count}} push, {{changes}} changes pulled",
+    "pushes_other": "{{count}} pushes, {{changes}} changes pulled",
+    "errors": "Errors in 24 h",
+    "failedSignIns_one": "{{count}} failed sign-in",
+    "failedSignIns_other": "{{count}} failed sign-ins",
+    "stepDevices": "Sign in from a device with a sync user",
+    "users_one": "{{count}} sync user ({{disabled}} disabled)",
+    "users_other": "{{count}} sync users ({{disabled}} disabled)",
+    "lastPrune_one": "recorded deletes pruned {{time}}: {{count}} removed",
+    "lastPrune_other": "recorded deletes pruned {{time}}: {{count}} removed",
+    "lastPruneFailed": "pruning recorded deletes failed {{time}}: {{error}}",
+    "problemNoDatabase": "No database is configured (DB_TYPE): devices cannot synchronize.",
+    "problemDatabase": "The database cannot be used: {{error}}",
+    "problemTracking_one": "{{count}} table that devices get is not tracked (or its triggers are broken): its changes do not reach them.",
+    "problemTracking_other": "{{count}} tables that devices get are not tracked (or their triggers are broken): their changes do not reach them.",
+    "problemUserSource": "The user source cannot be read; the users stay as they were: {{error}}",
+    "problemConflicts_one": "{{count}} conflict waits for your decision.",
+    "problemConflicts_other": "{{count}} conflicts wait for your decision.",
+    "problemDeviceErrors_one": "{{count}} request of a device failed in the last 24 hours.",
+    "problemDeviceErrors_other": "{{count}} requests of devices failed in the last 24 hours (devices affected: {{devices}})."
   },
   "errors": {
     "network": "The server cannot be reached.",
@@ -190,7 +215,11 @@
     "revoke": "Revoke",
     "revokeTitle": "Revoke device",
     "revokeHint": "{{name}} is signed out and must sign in again before it can synchronize. Changes it has not sent yet stay on the device.",
-    "installationId": "Installation id: {{id}}"
+    "installationId": "Installation id: {{id}}",
+    "online": "Connected live now",
+    "offline": "Not connected live",
+    "lastError": "Last request failed {{time}}: {{error}}",
+    "showLog": "Sync log"
   },
   "profiles": {
     "intro": "A profile says which tables, columns and rows a user's devices get, and which changes they may send back. Every user has one profile.",
@@ -384,7 +413,13 @@
       "keyChanged": "The table's primary key is not the tracked one any more. Repair it to track the new key; devices then load the table again.",
       "tableMissing": "The table does not exist any more. Stop tracking it to remove its tracking table."
     },
-    "allProfileTablesTracked": "All tables of profiles are tracked"
+    "allProfileTablesTracked": "All tables of profiles are tracked",
+    "prunedVersion": "Recorded deletes up to version {{version}} were pruned: devices behind it load their tables again.",
+    "prune": "Prune recorded deletes now",
+    "pruned_one": "{{count}} recorded delete removed",
+    "pruned_other": "{{count}} recorded deletes removed",
+    "deletesKept": "Deletes kept",
+    "deletesKeptHint": "Recorded deletes of rows, kept until every device that synchronized recently has pulled them (pruned hourly)."
   },
   "conflicts": {
     "intro": "A device and the server changed the same value, and its policy is \"Decide manually\". The row keeps the server's value until you decide. Using the device's value writes it now; every device gets it.",
@@ -460,5 +495,38 @@
     "issueVariableValue_other": "{{count}} values of {{column}} do not fit the variable type (e.g. user {{example}}); they are left unset.",
     "issueEnabledValue_one": "{{count}} value of enabled is not yes/no (e.g. user {{example}}); that user is disabled.",
     "issueEnabledValue_other": "{{count}} values of enabled are not yes/no (e.g. user {{example}}); those users are disabled."
+  },
+  "syncLog": {
+    "intro": "What devices did: sign-ins, syncs, pushes, pulls that brought changes, loaded tables, and every failed request. Kept for SYNC_LOG_DAYS days (30 by default).",
+    "device": "Device",
+    "allDevices": "All devices",
+    "kind": "What",
+    "allKinds": "Everything",
+    "errorsOnly": "Failures only",
+    "none": "No entries.",
+    "time": "When",
+    "user": "User",
+    "result": "Result",
+    "details": "Details",
+    "duration": "Time",
+    "ms": "{{ms}} ms",
+    "more": "Load more",
+    "ok": "OK",
+    "kindSignIn": "Sign-in",
+    "kindSignOut": "Sign-out",
+    "kindHandshake": "Sync start",
+    "kindSnapshot": "Table loaded",
+    "kindPull": "Changes pulled",
+    "kindPush": "Changes sent",
+    "kindOther": "Other",
+    "handshake": "Profile version {{version}}, up to date",
+    "handshakeLoad": "Profile version {{version}}; loads {{tables}}",
+    "handshakeReset": "Profile version {{version}}; starts over",
+    "noProfile": "No profile",
+    "snapshot": "{{table}}",
+    "pull_one": "{{count}} change",
+    "pull_other": "{{count}} changes",
+    "push": "{{applied}} applied, {{conflicts}} conflicts, {{rejected}} refused",
+    "pushReplayed": "Sent again: {{applied}} applied, {{conflicts}} conflicts, {{rejected}} refused"
   }
 }

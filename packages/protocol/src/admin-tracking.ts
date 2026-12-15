@@ -27,6 +27,8 @@ export interface TrackedTableInfo {
   installedAt: string;
   /** Time of the last recorded change, null if none yet. */
   lastChangeAt: string | null;
+  /** Recorded deletes kept for devices that have not pulled them yet (removed by pruning). */
+  deletedRows: number;
 }
 
 /** What the adapter finds of sync-link's objects in the target database. */
@@ -39,6 +41,11 @@ export interface TrackingInfo {
   version: number | null;
   /** Version of sync-link's objects in the database. */
   objectsVersion: number | null;
+  /**
+   * Recorded deletes up to this version were removed (pruning): a device whose cursor is below it
+   * loads its tables again. 0: nothing pruned yet.
+   */
+  prunedVersion: number;
   /** Readable problem with the base objects (missing counter row, ...), else null. */
   problem: string | null;
   tables: TrackedTableInfo[];
@@ -52,6 +59,7 @@ export interface TrackingTableDto {
   hasPrimaryKey: boolean;
   sinceVersion: number | null;
   lastChangeAt: string | null;
+  deletedRows: number | null;
   /** Profiles whose draft or latest version has the table. */
   profiles: { id: string; name: string }[];
 }
@@ -60,6 +68,7 @@ export interface TrackingOverview {
   installed: boolean;
   installationId: string | null;
   version: number | null;
+  prunedVersion: number;
   problem: string | null;
   tables: TrackingTableDto[];
 }

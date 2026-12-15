@@ -28,6 +28,7 @@ export async function syncAuthRoutes(app: FastifyInstance, { db, live, userSourc
     },
     async (req): Promise<DeviceLoginResult> => {
       const input = parse(deviceLoginSchema, req.body);
+      if (req.syncLog) req.syncLog.username = input.username;
       const check = async () => {
         const user = findSyncUserByUsername(db, input.username);
         // Unknown usernames are checked against a dummy hash, so both fail in the same time.
@@ -51,6 +52,10 @@ export async function syncAuthRoutes(app: FastifyInstance, { db, live, userSourc
         ip: req.ip,
       });
       req.log.info({ username: user.username, device: device.name }, 'device signed in');
+      if (req.syncLog) {
+        req.syncLog.device = { device, user };
+        req.syncLog.details = { platform: input.platform, clientVersion: input.clientVersion };
+      }
       // A live connection with the old token ends.
       live.recheck();
       return {
