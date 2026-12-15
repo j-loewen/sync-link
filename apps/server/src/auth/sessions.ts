@@ -1,15 +1,13 @@
-import { createHash, randomBytes } from 'node:crypto';
 import { and, eq, lt, ne } from 'drizzle-orm';
 import type { Db } from '../db';
 import { admins, adminSessions, type AdminRow, type AdminSessionRow } from '../db/schema';
+import { hashToken as tokenId, newToken } from '../lib/tokens';
 
 export const SESSION_COOKIE = 'sl_admin_sid';
 const DAY = 24 * 60 * 60 * 1000;
 
-const tokenId = (token: string) => createHash('sha256').update(token).digest('base64url');
-
 export function createSession(db: Db, adminId: string, days: number, userAgent?: string) {
-  const token = randomBytes(32).toString('base64url');
+  const token = newToken();
   const expiresAt = new Date(Date.now() + days * DAY);
   db.insert(adminSessions)
     .values({ id: tokenId(token), adminId, expiresAt, userAgent: userAgent?.slice(0, 256) })

@@ -42,7 +42,11 @@ samples/           sample.sql: sample business database (`npm run sample-db` cre
   the public `/api/auth/*` routes. Mutating requests need the `CSRF_HEADER` from `@sync-link/protocol`;
   the web app's `api.ts` and the tests' `client()` send it.
 - **Admins and sync users are different things**: `admins` sign in to the web UI only; sync users
-  (milestone 4) sign in from devices on the sync port only.
+  sign in from devices on the sync port only (`POST /sync/v1/login` → device token).
+- **Every device route except login calls `requireDevice(db, req)`** (`plugins/device-auth.ts`): it
+  checks the bearer token, blocked devices and disabled users.
+- **User variables are defined centrally** (`user_variables`); a user's `variables` JSON only holds
+  values of defined variables, of the defined type (`services/variables.ts` enforces it).
 - **The device protocol may only grow** (`packages/protocol`, `docs/protocol.md`): old clients meet
   new servers. Bump `PROTOCOL_VERSION` only for additions a client must know about.
 - **Target-DB env vars have no prefix:** `DB_TYPE`, `DB_HOST`, `DB_FILE`, ... New env vars go in

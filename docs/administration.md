@@ -28,3 +28,27 @@ docker exec -u 1000:1000 sync-link node index.js reset-admin-password
 
 It prints a new random password and signs out every session of the admin account. Sign in with it
 and change it. (`-u` with your `PUID:PGID` keeps the database files owned by the user the server runs as.)
+
+## Sync users
+
+**Users** in the web UI are the people whose devices synchronize. They sign in from the app only,
+never to the web UI. A disabled user's devices can neither sign in nor synchronize.
+
+### Variables
+
+**Users → Variables** defines the variables every user has a value for, for example `region_id`
+(number) or `team` (text). Sync profiles use them in row filters as `{{user.region_id}}`; besides
+them, `{{user.id}}`, `{{user.username}}` and `{{user.displayName}}` are always available. A value
+can stay unset. Removing a variable, or changing its type, deletes the values that no longer fit.
+
+## Devices
+
+A device appears once it signs in with a user's credentials; every app installation is a device
+of its own. **Devices** lists all of them, and each user's page lists theirs.
+
+- **Block**: the device is refused at once, also when it signs in again, until it is unblocked.
+  Use it for a lost or stolen device.
+- **Revoke**: the device is signed out; it can sign in again with the user's password. Changes it
+  has not sent yet stay on the device.
+
+Changing a user's password does not sign out their devices; revoke them if needed.

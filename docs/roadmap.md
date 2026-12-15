@@ -129,7 +129,7 @@ last_seen, blocked) · profiles (draft JSON) · profile_versions (immutable publ
 3. ✅ **Dialect interface + SQLite adapter:** connect, introspect (tables, columns, PKs, FKs, types → logical
    types). UI: connection status and schema browser. In Docker, the SQLite file comes from a mounted volume
    (`DB_FILE`) that the other apps share.
-4. **Sync users and devices:** local users with variables, device list, block and revoke.
+4. ✅ **Sync users and devices:** local users with variables, device list, block and revoke.
 5. **Profile designer:** tables, columns, table direction + column sync modes, filters, policies, defaults,
    validation, filter preview, publish → versions → diff ops (unit tests with fixtures).
 6. **Change tracking (SQLite):** `_sl_` objects and triggers, install and uninstall from the UI, origin tagging.

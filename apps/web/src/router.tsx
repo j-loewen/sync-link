@@ -3,6 +3,9 @@ import { AppLayout } from './components/AppLayout';
 import { LoginPage, SetupPage } from './pages/AuthPages';
 import { DashboardPage } from './pages/DashboardPage';
 import { DatabasePage } from './pages/DatabasePage';
+import { DevicesPage } from './pages/DevicesPage';
+import { UserPage } from './pages/UserPage';
+import { UsersPage } from './pages/UsersPage';
 
 const rootRoute = createRootRoute({ component: Outlet });
 
@@ -21,9 +24,19 @@ const databaseRoute = createRoute({
     return <DatabasePage table={databaseRoute.useSearch().table} />;
   },
 });
+const usersRoute = createRoute({ getParentRoute: () => appRoute, path: '/users', component: UsersPage });
+const userRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/users/$userId',
+  component: function UserRoute() {
+    const { userId } = userRoute.useParams();
+    return <UserPage key={userId} userId={userId} />;
+  },
+});
+const devicesRoute = createRoute({ getParentRoute: () => appRoute, path: '/devices', component: DevicesPage });
 
 export const router = createRouter({
-  routeTree: rootRoute.addChildren([loginRoute, setupRoute, appRoute.addChildren([dashboardRoute, databaseRoute])]),
+  routeTree: rootRoute.addChildren([loginRoute, setupRoute, appRoute.addChildren([dashboardRoute, databaseRoute, usersRoute, userRoute, devicesRoute])]),
 });
 
 declare module '@tanstack/react-router' {

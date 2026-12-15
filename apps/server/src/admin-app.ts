@@ -13,6 +13,7 @@ import { installErrorHandler } from './lib/errors';
 import authPlugin from './plugins/auth';
 import { authRoutes } from './routes/auth';
 import { databaseRoutes } from './routes/database';
+import { userRoutes } from './routes/users';
 import type { TargetDb } from './target/target-db';
 import { childLogger, type Logger } from './logger';
 
@@ -56,6 +57,7 @@ export async function buildAdminApp(config: AppConfig, db: Db, target: TargetDb,
   });
   await app.register(authRoutes, { db, config });
   await app.register(databaseRoutes, { target });
+  await app.register(userRoutes, { db });
 
   const webDist = config.webDist;
   if (webDist && fs.existsSync(path.join(webDist, 'index.html'))) {

@@ -47,3 +47,62 @@ export const adminSessions = sqliteTable(
   (t) => [index('admin_sessions_admin_idx').on(t.adminId)],
 );
 export type AdminSessionRow = typeof adminSessions.$inferSelect;
+
+/**
+ * Variables every sync user has a value for (region, technician id, ...). Row filters use them as
+ * {{user.<name>}}; their values are bound as parameters, never pasted into SQL.
+ */
+export const userVariables = sqliteTable('user_variables', {
+  name: text('name').primaryKey(),
+  type: text('type').$type<'string' | 'number' | 'boolean'>().notNull(),
+  description: text('description').notNull().default(''),
+  position: integer('position').notNull().default(0),
+});
+export type UserVariableRow = typeof userVariables.$inferSelect;
+
+/** The people whose devices synchronize. They never sign in to the web UI. */
+export const syncUsers = sqliteTable(
+  'sync_users',
+  {
+    id: text('id').primaryKey(),
+    username: text('username').notNull(),
+    displayName: text('display_name').notNull().default(''),
+    passwordHash: text('password_hash').notNull(),
+    /** Disabled users' devices can neither sign in nor sync. */
+    enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+    /** Values of the user variables, by name. */
+    variables: text('variables', { mode: 'json' }).$type<Record<string, string | number | boolean | null>>().notNull().default({}),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull().default(now),
+    updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull().default(now),
+  },
+  (t) => [uniqueIndex('sync_users_username_lower_uq').on(sql`lower(${t.username})`)],
+);
+export type SyncUserRow = typeof syncUsers.$inferSelect;
+
+/** A user's device (app installation), created when it signs in on the sync port. */
+export const devices = sqliteTable(
+  'devices',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => syncUsers.id, { onDelete: 'cascade' }),
+    /** The installation's own id, chosen by the client library; unique per user. */
+    clientId: text('client_id').notNull(),
+    name: text('name').notNull(),
+    platform: text('platform').notNull().default(''),
+    clientVersion: text('client_version').notNull().default(''),
+    /** SHA-256 of the device token; the raw token is never stored. */
+    tokenHash: text('token_hash').notNull(),
+    /** Blocked devices are refused, also when they sign in again. */
+    blocked: integer('blocked', { mode: 'boolean' }).notNull().default(false),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull().default(now),
+    lastSeenAt: integer('last_seen_at', { mode: 'timestamp_ms' }),
+    lastIp: text('last_ip'),
+  },
+  (t) => [
+    uniqueIndex('devices_user_client_uq').on(t.userId, t.clientId),
+    uniqueIndex('devices_token_uq').on(t.tokenHash),
+  ],
+);
+export type DeviceRow = typeof devices.$inferSelect;

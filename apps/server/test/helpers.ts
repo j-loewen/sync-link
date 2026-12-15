@@ -48,7 +48,31 @@ export function client(app: FastifyInstance, opts: { csrf?: boolean } = {}) {
     cookie: () => cookie,
     get: (url: string) => request('GET', url),
     post: (url: string, body?: unknown) => request('POST', url, body),
+    put: (url: string, body?: unknown) => request('PUT', url, body),
+    patch: (url: string, body?: unknown) => request('PATCH', url, body),
+    delete: (url: string) => request('DELETE', url),
     setup: (username = 'admin', password = 'password123') => request('POST', '/api/auth/setup', { username, password }),
     login: (username = 'admin', password = 'password123') => request('POST', '/api/auth/login', { username, password }),
+  };
+}
+
+/** A device of the sync port: signs in with a user's credentials, then sends its token. */
+export function deviceClient(sync: FastifyInstance, deviceId = 'device-1', deviceName = 'Test tablet') {
+  let token: string | undefined;
+  async function request(method: InjectOptions['method'], url: string, payload?: unknown) {
+    return sync.inject({ method, url, payload: payload as InjectOptions['payload'], headers: token ? { authorization: `Bearer ${token}` } : {} });
+  }
+  return {
+    token: () => token,
+    setToken: (t: string | undefined) => {
+      token = t;
+    },
+    get: (url: string) => request('GET', url),
+    post: (url: string, body?: unknown) => request('POST', url, body),
+    login: async (username: string, password = 'password123', extra: Record<string, unknown> = {}) => {
+      const res = await request('POST', '/sync/v1/login', { username, password, deviceId, deviceName, platform: 'test', ...extra });
+      if (res.statusCode === 200) token = (res.json() as { token: string }).token;
+      return res;
+    },
   };
 }

@@ -1,6 +1,6 @@
 import { AppShell, Burger, Center, Group, Loader, Menu, NavLink, UnstyledButton, Text } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import { IconChevronDown, IconDatabase, IconKey, IconLayoutDashboard, IconLogout, IconUserShield } from '@tabler/icons-react';
+import { IconChevronDown, IconDatabase, IconDeviceMobile, IconKey, IconLayoutDashboard, IconLogout, IconUserShield, IconUsers } from '@tabler/icons-react';
 import { Link, Navigate, Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { useLogout, useMe } from '../auth';
@@ -12,6 +12,8 @@ import { ThemeToggle } from './ThemeToggle';
 const NAV = [
   { to: '/', labelKey: 'nav.dashboard', icon: IconLayoutDashboard },
   { to: '/database', labelKey: 'nav.database', icon: IconDatabase },
+  { to: '/users', labelKey: 'nav.users', icon: IconUsers },
+  { to: '/devices', labelKey: 'nav.devices', icon: IconDeviceMobile },
 ] as const;
 
 /** Frame of every page that needs a signed-in admin; sends everyone else to sign in. */
@@ -77,7 +79,7 @@ export function AppLayout() {
             to={item.to}
             label={t(item.labelKey)}
             leftSection={<item.icon size={18} />}
-            active={pathname === item.to}
+            active={item.to === '/' ? pathname === '/' : pathname === item.to || pathname.startsWith(`${item.to}/`)}
             onClick={nav.close}
           />
         ))}
