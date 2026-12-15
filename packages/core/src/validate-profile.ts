@@ -1,9 +1,11 @@
-import type { DbColumn, DbSchema, DbTable, ProfileIssue, ProfileTable } from '@sync-link/protocol';
+import { DEVICE_META_PREFIX, type DbColumn, type DbSchema, type DbTable, type ProfileIssue, type ProfileTable } from '@sync-link/protocol';
 import { acceptsFromClient, allowedModes, effectiveDirection } from './modes';
-import { availableVariables, findVariables } from './template';
+import { availableVariables, findVariables, parseFilter } from './template';
 
 /** Names on the device must work in every local database: plain identifiers. */
 const CLIENT_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+/** The client libraries' own tables and columns start with _sl_. */
+const reserved = (name: string) => name.toLowerCase().startsWith(DEVICE_META_PREFIX);
 
 export interface ValidateInput {
   tables: ProfileTable[];
@@ -37,6 +39,8 @@ export function validateProfile({ tables, database, userVariables }: ValidateInp
 
     if (!CLIENT_NAME.test(t.clientName)) {
       add('error', 'invalid_client_name', `"${t.clientName}" is not a valid table name on the device (letters, digits, underscore)`, { ...at, params: { name: t.clientName } });
+    } else if (reserved(t.clientName)) {
+      add('error', 'reserved_client_name', `Names on the device must not start with ${DEVICE_META_PREFIX}`, { ...at, params: { name: t.clientName } });
     } else if (seenClientTables.has(t.clientName.toLowerCase())) {
       add('error', 'duplicate_client_table', `Two tables are called ${t.clientName} on the device`, { ...at, params: { name: t.clientName } });
     }
@@ -52,6 +56,8 @@ export function validateProfile({ tables, database, userVariables }: ValidateInp
       selected.add(c.name);
       if (!CLIENT_NAME.test(c.clientName)) {
         add('error', 'invalid_client_name', `"${c.clientName}" is not a valid column name on the device (letters, digits, underscore)`, { ...cat, params: { name: c.clientName } });
+      } else if (reserved(c.clientName)) {
+        add('error', 'reserved_client_name', `Names on the device must not start with ${DEVICE_META_PREFIX}`, { ...cat, params: { name: c.clientName } });
       } else if (seenClientColumns.has(c.clientName.toLowerCase())) {
         add('error', 'duplicate_client_column', `Two columns are called ${c.clientName} on the device`, { ...cat, params: { name: c.clientName } });
       }
@@ -65,8 +71,12 @@ export function validateProfile({ tables, database, userVariables }: ValidateInp
     }
 
     // Variables in the filter and in insert defaults.
-    for (const v of findVariables(t.filter)) {
-      if (!variables.has(v.name)) add('error', 'unknown_variable', `The filter uses {{${v.name}}}, which does not exist`, { ...at, params: { name: v.name } });
+    const filter = parseFilter(t.filter);
+    for (const name of new Set([...filter.variables, ...filter.quoted])) {
+      if (!variables.has(name)) add('error', 'unknown_variable', `The filter uses {{${name}}}, which does not exist`, { ...at, params: { name } });
+    }
+    for (const name of new Set(filter.quoted)) {
+      add('error', 'variable_in_quotes', `{{${name}}} is inside quotes in the filter: write it without quotes, its value is passed as a parameter`, { ...at, params: { name } });
     }
     for (const [column, value] of Object.entries(t.insertDefaults)) {
       for (const v of findVariables(value)) {
@@ -118,7 +128,7 @@ function checkAgainstDatabase(t: ProfileTable, dbTable: DbTable, profileTables: 
   // A device that inserts rows must be able to fill every required column.
   if (acceptsFromClient(t.direction)) {
     for (const db of dbTable.columns) {
-      if (!required(db)) continue;
+      if (!isRequiredColumn(db)) continue;
       const col = selected.get(db.name);
       const deviceSets = col !== undefined && acceptsFromClient(effectiveDirection(t, col));
       if (!deviceSets && !(db.name in t.insertDefaults)) {
@@ -154,6 +164,6 @@ function checkAgainstDatabase(t: ProfileTable, dbTable: DbTable, profileTables: 
 }
 
 /** NOT NULL, no default, not filled by the database. */
-const required = (c: DbColumn) => !c.nullable && c.default === null && !c.autoIncrement && !c.generated;
+export const isRequiredColumn = (c: DbColumn) => !c.nullable && c.default === null && !c.autoIncrement && !c.generated;
 
 const key = (schema: string | null, name: string) => `${schema ?? ''}.${name}`.toLowerCase();

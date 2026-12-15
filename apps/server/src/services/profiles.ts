@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { asc, count, eq, inArray, sql } from 'drizzle-orm';
-import type { CreateProfileInput, ProfileDto, ProfileSummaryDto, ProfileTable } from '@sync-link/protocol';
+import { asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
+import type { CreateProfileInput, ProfileDto, ProfileSummaryDto, ProfileTable, PublishState } from '@sync-link/protocol';
 import { createProfileSchema } from '@sync-link/protocol';
 import type { Db } from '../db';
-import { profiles, syncUsers, type ProfileRow } from '../db/schema';
+import { profiles, profileVersions, syncUsers, type ProfileRow, type ProfileVersionRow } from '../db/schema';
 import { badRequest, conflict, notFound } from '../lib/errors';
 
 const userCount = (db: Db) =>
@@ -23,10 +23,11 @@ export function listProfiles(db: Db): ProfileSummaryDto[] {
       tableCount: p.draft.length,
       userCount: counts.get(p.id) ?? 0,
       updatedAt: p.updatedAt.toISOString(),
+      published: publishState(db, p),
     }));
 }
 
-function findProfile(db: Db, id: string): ProfileRow {
+export function findProfile(db: Db, id: string): ProfileRow {
   const row = db.select().from(profiles).where(eq(profiles.id, id)).get();
   if (!row) throw notFound('No such profile', 'profile_not_found');
   return row;
@@ -49,7 +50,17 @@ export function getProfile(db: Db, id: string): ProfileDto {
     userIds: users.map((u) => u.id),
     createdAt: p.createdAt.toISOString(),
     updatedAt: p.updatedAt.toISOString(),
+    published: publishState(db, p),
   };
+}
+
+export const latestVersion = (db: Db, profileId: string): ProfileVersionRow | undefined =>
+  db.select().from(profileVersions).where(eq(profileVersions.profileId, profileId)).orderBy(desc(profileVersions.version)).limit(1).get();
+
+function publishState(db: Db, p: ProfileRow): PublishState | null {
+  const latest = latestVersion(db, p.id);
+  if (!latest) return null;
+  return { version: latest.version, publishedAt: latest.createdAt.toISOString(), draftChanged: JSON.stringify(latest.draft) !== JSON.stringify(p.draft) };
 }
 
 function assertNameFree(db: Db, name: string, exceptId?: string) {

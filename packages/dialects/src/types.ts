@@ -6,13 +6,51 @@ export type DialectSettings = { type: 'sqlite'; file: string };
 /** A problem with the target database that the admin can fix; `message` says how. */
 export class DialectError extends Error {
   constructor(
-    /** db_not_found, db_access, db_invalid, db_unavailable */
+    /** db_not_found, db_access, db_invalid, db_unavailable; filter_invalid (the admin's filter SQL) */
     readonly code: string,
     message: string,
     options?: { cause?: unknown },
   ) {
     super(message, options);
   }
+}
+
+/** A table of the target database. */
+export interface TableRef {
+  /** Null where the database has no schemas (SQLite). */
+  schema: string | null;
+  name: string;
+}
+
+/** A value bound to a filter variable. */
+export type FilterParam = string | number | boolean | null;
+
+/**
+ * A row filter (SQL condition) split at its variables: `sql.length === params.length + 1`. Each
+ * adapter joins the pieces with its own placeholders; values are never pasted into the SQL.
+ */
+export interface SqlFilter {
+  sql: string[];
+  params: FilterParam[];
+}
+
+export interface PreviewQuery {
+  table: TableRef;
+  columns: string[];
+  /** Usually the primary key. */
+  orderBy: string[];
+  /** Null: all rows. */
+  filter: SqlFilter | null;
+  limit: number;
+}
+
+export interface PreviewRows {
+  /** Values in the order of `columns`, as the driver returns them. */
+  rows: unknown[][];
+  /** Rows matching the filter. */
+  matching: number;
+  /** Rows in the table. */
+  total: number;
 }
 
 /**
@@ -33,6 +71,13 @@ export interface Dialect {
   ping(): Promise<{ version: string }>;
   /** Tables, columns, keys and types, without sync-link's own `_sl_*` objects. */
   introspect(): Promise<DbSchema>;
+  /**
+   * Checks a row filter without running it: null when the database accepts it, else the
+   * database's message (syntax error, unknown column, more than one statement, not read-only).
+   */
+  checkFilter(table: TableRef, filter: SqlFilter): Promise<string | null>;
+  /** The first rows of a table that match a filter, and counts. Throws DialectError filter_invalid for a bad filter. */
+  previewRows(query: PreviewQuery): Promise<PreviewRows>;
   close(): Promise<void>;
 }
 

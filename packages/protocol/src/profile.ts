@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import type { VariableValue } from './admin-users';
+import type { PublishedSchema, SchemaDiff } from './schema';
 
 /**
  * Sync profiles: which tables, columns and rows a user's devices get, and in which direction
@@ -85,6 +87,15 @@ export interface ProfileSummaryDto {
   tableCount: number;
   userCount: number;
   updatedAt: string;
+  published: PublishState | null;
+}
+
+/** The latest published version of a profile. */
+export interface PublishState {
+  version: number;
+  publishedAt: string;
+  /** The draft differs from what was published. */
+  draftChanged: boolean;
 }
 
 export interface ProfileDto {
@@ -96,6 +107,8 @@ export interface ProfileDto {
   userIds: string[];
   createdAt: string;
   updatedAt: string;
+  /** Null until the profile is published the first time. */
+  published: PublishState | null;
 }
 
 /** A problem of a profile; errors will block publishing, warnings do not. */
@@ -116,4 +129,58 @@ export interface ProfileValidation {
   issues: ProfileIssue[];
   /** False when the target database could not be read: checks against it were skipped. */
   databaseChecked: boolean;
+}
+
+/** POST /api/profiles/:id/publish: publishes the saved draft; `dryRun` only reports what would change. */
+export const publishProfileSchema = z.object({ dryRun: z.boolean().default(false) });
+
+export interface PublishResult {
+  issues: ProfileIssue[];
+  /** What devices on the latest version have to change; null when errors stop publishing. */
+  changes: SchemaDiff | null;
+  /** The draft gives exactly the latest version: nothing to publish. */
+  unchanged: boolean;
+  /** A new version was created. */
+  published: boolean;
+  /** The new version, or else the latest one (null: never published). */
+  version: number | null;
+}
+
+export interface ProfileVersionSummaryDto {
+  version: number;
+  createdAt: string;
+  tableCount: number;
+}
+
+/** GET /api/profiles/:id/versions/:version */
+export interface ProfileVersionDto extends ProfileVersionSummaryDto {
+  schema: PublishedSchema;
+  /** What this version changed compared to the one before (for version 1: everything). */
+  changes: SchemaDiff;
+}
+
+/** POST /api/profiles/preview: the rows a user (and device) would get of a table as edited. */
+export const previewTableSchema = z.object({
+  table: profileTableSchema,
+  userId: z.string().min(1),
+  /** Needed when the filter uses {{device.id}}. */
+  deviceId: z.string().nullable().default(null),
+  limit: z.number().int().min(1).max(200).default(50),
+});
+export type PreviewTableInput = z.input<typeof previewTableSchema>;
+
+/** A value in the preview; binary values are shown by their size only. */
+export type PreviewValue = string | number | boolean | null | { bytes: number };
+
+export interface PreviewResult {
+  /** The selected columns that exist in the database. */
+  columns: { name: string; clientName: string }[];
+  /** At most `limit` rows, ordered by the primary key. */
+  rows: PreviewValue[][];
+  /** Rows matching the filter. */
+  matching: number;
+  /** Rows in the table. */
+  total: number;
+  /** The variables of the filter and the values they got. */
+  variables: { name: string; value: VariableValue }[];
 }

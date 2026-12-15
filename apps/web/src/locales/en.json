@@ -1,7 +1,8 @@
 {
   "common": {
     "cancel": "Cancel",
-    "save": "Save"
+    "save": "Save",
+    "close": "Close"
   },
   "layout": {
     "menu": "Menu",
@@ -59,7 +60,13 @@
     "user_not_found": "This user does not exist (any more).",
     "device_not_found": "This device does not exist (any more).",
     "profile_name_taken": "A profile with this name exists already.",
-    "profile_not_found": "This profile does not exist (any more)."
+    "profile_not_found": "This profile does not exist (any more).",
+    "device_required": "The filter uses {{device.id}}: choose one of the user's devices.",
+    "variable_in_quotes": "A variable is inside quotes in the filter. Write it without quotes: its value is passed as a parameter.",
+    "table_missing": "This table does not exist in the database (any more).",
+    "no_columns": "Select at least one column of the table.",
+    "profile_invalid": "The profile has errors. Fix them before publishing.",
+    "version_not_found": "This version does not exist."
   },
   "database": {
     "connection": "Connection",
@@ -259,6 +266,71 @@
     "required_column_unset": "Devices that insert rows cannot set {{column}}, which is required: synchronize it writable, or give it a value for inserted rows.",
     "server_assigned_key": "The database assigns the keys of {{table}}: rows inserted on a device get their final key when they are synchronized.",
     "default_not_used": "{{column}} is set by the device; its value for inserted rows is only used when the device leaves it empty.",
-    "reference_not_synced": "{{column}} refers to {{target}}, which is not in the profile: devices cannot resolve the reference."
+    "reference_not_synced": "{{column}} refers to {{target}}, which is not in the profile: devices cannot resolve the reference.",
+    "variable_in_quotes": "{{name}} is inside quotes in the filter. Write it without quotes: its value is passed as a parameter.",
+    "reserved_client_name": "\"{{name}}\": names on the device must not start with _sl_ (used by sync-link itself).",
+    "filter_invalid": "The database does not accept the filter: {{message}}"
+  },
+  "publish": {
+    "open": "Publish",
+    "title": "Publish",
+    "titleVersion": "Publish version {{version}}",
+    "saveFirst": "Save your changes first",
+    "published": "Published",
+    "notPublished": "Not published",
+    "version": "Version {{version}}",
+    "draftChanged": "Unpublished changes",
+    "first": "The first version: devices create these tables.",
+    "intro": "Devices with version {{version}} change their database like this:",
+    "hasErrors": "The profile has errors. Fix them before publishing:",
+    "unchanged": "Nothing to publish: version {{version}} is exactly this.",
+    "warnings_one": "{{count}} warning: check it before publishing.",
+    "warnings_other": "{{count}} warnings: check them before publishing.",
+    "devicesHint": "Devices of the profile's users move to the new version when they synchronize next.",
+    "confirm": "Publish version {{version}}",
+    "done": "Version {{version}} published"
+  },
+  "history": {
+    "title": "Version history",
+    "none": "The profile has not been published yet.",
+    "version": "Version {{version}}",
+    "publishedAt_one": "Published {{date}} · {{count}} table",
+    "publishedAt_other": "Published {{date}} · {{count}} tables",
+    "firstChanges": "Devices created:",
+    "changes": "Changes since version {{version}}:",
+    "restore": "Restore as draft",
+    "restoreConfirm": "Replace the draft with version {{version}}? Changes of the draft that are not published are lost. Publish afterwards to send it to devices.",
+    "restored": "Version {{version}} is the draft now",
+    "saveFirst": "Save or discard your changes first."
+  },
+  "changes": {
+    "none": "No changes to the device database.",
+    "createTable": "New table {{table}}",
+    "dropTable": "Table {{table}} removed",
+    "renameTable": "Table {{table}} renamed to {{to}}",
+    "alterTable": "{{table}}: direction {{direction}}",
+    "addColumn": "{{table}}: new column {{column}}",
+    "dropColumn": "{{table}}: column {{column}} removed",
+    "renameColumn": "{{table}}: column {{column}} renamed to {{to}}",
+    "alterColumn": "{{table}}: column {{column}} changed",
+    "resnapshot": "Devices load these tables again: {{tables}}"
+  },
+  "preview": {
+    "open": "Preview rows",
+    "title": "Rows of {{table}} for a user",
+    "user": "User",
+    "chooseUser": "Choose a user",
+    "noUsers": "No users",
+    "device": "Device",
+    "chooseDevice": "Choose a device",
+    "noDevices": "The user has no devices",
+    "hint": "The table as it is edited now (also unsaved), with the user's variable values.",
+    "unset": "not set",
+    "count": "{{matching}} of {{total}} rows",
+    "first_one": "(the first is shown)",
+    "first_other": "(the first {{count}} are shown)",
+    "bytes_one": "{{count}} byte",
+    "bytes_other": "{{count}} bytes",
+    "null": "NULL"
   }
 }

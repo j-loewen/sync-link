@@ -79,3 +79,59 @@ Signs the device out (`204`); its token stops working.
 | 403 | `user_disabled` | The admin disabled the user | Stop syncing; tell the user |
 
 Handshake, push, pull and live notifications follow in milestones 7–9 (see [roadmap.md](roadmap.md)).
+
+## Device schema
+
+What a device database holds is published from the user's sync profile as numbered versions. The
+handshake (coming with the pull protocol) tells a device which operations take it from its version
+to the current one. Types: `packages/protocol/src/schema.ts`.
+
+### Tables and columns
+
+```json
+{
+  "name": "work_orders",
+  "direction": "twoWay",
+  "primaryKey": ["id"],
+  "serverAssignedKey": false,
+  "columns": [
+    { "name": "id", "type": { "kind": "guid" }, "nullable": false, "required": false, "direction": "twoWay" },
+    { "name": "status", "type": { "kind": "string", "maxLength": 20 }, "nullable": false, "required": false, "direction": "serverToClient" }
+  ]
+}
+```
+
+- `direction` (table and column): `serverToClient`, `clientToServer` or `twoWay`. A column's direction
+  is its table's, narrowed by the admin: a client refuses local changes of `serverToClient` columns.
+- `type`: a logical type (`logical-types.ts`); the client maps it to its database's type.
+- `nullable`: the server's database allows NULL. `required`: a row inserted on the device must
+  have a value (the server cannot fill it in). Clients should create every non-key column as nullable
+  in their own database and check `required` themselves.
+- `serverAssignedKey`: the server's database assigns the key; a row inserted on a device gets a
+  temporary key and its final one when it is synchronized.
+- Names on the device are plain identifiers (`[A-Za-z_][A-Za-z0-9_]*`) and never start with `_sl_`:
+  that prefix is the client libraries' own (outbox, cursors, ...). Names are unique ignoring case.
+
+### Operations
+
+Applied in order; each names tables and columns as they are at that point.
+
+| `op` | Fields | Meaning |
+|---|---|---|
+| `createTable` | `table` (a table as above) | Create it |
+| `dropTable` | `table` | Drop it with its rows |
+| `renameTable` | `table`, `to` | Rename; rows stay |
+| `alterTable` | `table`, `direction`, `serverAssignedKey` | New table settings |
+| `addColumn` | `table`, `column` | Add it (empty until the table is loaded again) |
+| `dropColumn` | `table`, `column` | Drop it (never a key column) |
+| `renameColumn` | `table`, `column`, `to` | Rename; values stay |
+| `alterColumn` | `table`, `column` (new definition, same name) | Change type, nullability, direction |
+
+Swapped names arrive as renames through temporary `_sl_tmp_<n>` names. A table whose primary key
+changes is dropped and created again. Besides the operations, `resnapshot` lists the tables (names
+after the operations) whose rows the device loads again.
+
+A client that meets an `op` it does not know, or an operation that does not fit its database, drops
+its synchronized tables and starts again from an empty schema; it pushes its pending changes first.
+`packages/protocol/fixtures/schema-ops.json` holds conformance cases: applying `ops` to `from`
+must give `to`.

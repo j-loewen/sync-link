@@ -64,15 +64,36 @@ For each table of a profile:
   its own.
 - **Row filter**: an SQL condition without `WHERE`, for example `region_id = {{user.region_id}}`.
   Variables are filled in per user and device and are always passed as parameters, never pasted into
-  the SQL. Empty means all rows.
+  the SQL, so write them without quotes (`name = {{user.username}}`, not `'{{user.username}}'`).
+  `{{device.id}}` is the id the app gave its installation when it signed in. A user variable that is
+  not set is NULL: a filter comparing with it matches no rows. Subqueries work, for example
+  `customer_id IN (SELECT id FROM customers WHERE region_id = {{user.region_id}})`. Empty means all rows.
 - **Values for rows inserted on a device**: for columns a device cannot set, a variable such as
   `{{user.id}}` or a fixed value.
 
-The editor checks the profile against the server database while you edit it. **Errors** must be fixed
-before the profile can be published (milestone 5b): a table without a primary key, a missing column,
-an unknown variable, a required column that a device cannot fill, ... **Warnings** point at things that
+The editor checks the profile against the server database while you edit it, the row filters
+included (the database itself checks their SQL). **Errors** must be fixed before the profile can be
+published: a table without a primary key, a missing column, an unknown variable, a filter the database
+does not accept, a required column that a device cannot fill, ... **Warnings** point at things that
 work but may not be meant, such as a key the database assigns or a reference to a table that is not
-in the profile.
+in the profile. Names on the device must not start with `_sl_`: the client libraries use them.
+
+**Preview rows** (on each table) shows the rows a chosen user, and device if the filter uses
+`{{device.id}}`, would get of the table as it is edited, with the values the variables got.
+
+### Publishing
+
+Devices never get the draft you edit, only **published versions**. **Save** the draft, then
+**Publish**: it lists what devices on the latest version change in their database (new and removed
+tables and columns, renames, changed columns) and which tables they load again (new tables and
+columns, a changed filter or direction). Changing only a name on the device is a rename: the data
+stays on the device. A profile with errors cannot be published; publishing a draft that gives exactly
+the latest version creates none.
+
+The badges next to the profile's name show the latest version and **Unpublished changes** when the
+draft differs from it. **⋯ → Version history** lists the versions with what each changed;
+**Restore as draft** makes an old version the draft again, to publish it as a new version.
+Versions are never changed or deleted, except with their profile.
 
 ## Devices
 

@@ -1,0 +1,28 @@
+import { parseFilter, validateProfile } from '@sync-link/core';
+import type { DbSchema, ProfileIssue, ProfileTable } from '@sync-link/protocol';
+import type { Db } from '../db';
+import type { TargetDb } from '../target/target-db';
+import { listVariables } from './variables';
+
+/** Issues after which asking the database about a table's filter makes no sense. */
+const FILTER_BLOCKERS = new Set(['table_missing', 'unknown_variable', 'variable_in_quotes']);
+
+/**
+ * All issues of a profile: the checks of @sync-link/core, and with a database also its opinion
+ * of every row filter (syntax, columns). Throws HttpError 503 when the database fails meanwhile.
+ */
+export async function checkProfile(db: Db, target: TargetDb, tables: ProfileTable[], database: DbSchema | null): Promise<ProfileIssue[]> {
+  const issues = validateProfile({ tables, database, userVariables: listVariables(db).map((v) => v.name) });
+  if (!database) return issues;
+  for (const t of tables) {
+    if (t.filter.trim() === '') continue;
+    if (issues.some((i) => i.table === t.name && i.severity === 'error' && FILTER_BLOCKERS.has(i.code))) continue;
+    const filter = parseFilter(t.filter);
+    // Checking needs no values: the database only parses and plans it.
+    const message = await target.run((d) => d.checkFilter({ schema: t.schema, name: t.name }, { sql: filter.sql, params: filter.variables.map(() => null) }));
+    if (message !== null) {
+      issues.push({ severity: 'error', code: 'filter_invalid', message: `The filter does not work: ${message}`, table: t.name, params: { message } });
+    }
+  }
+  return issues;
+}

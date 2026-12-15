@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
-import type { ProfileTable } from '@sync-link/protocol';
+import type { ProfileTable, PublishedSchema } from '@sync-link/protocol';
 
 /**
  * The server's own configuration database (config.db). The business data lives in the target
@@ -75,6 +75,28 @@ export const profiles = sqliteTable(
   (t) => [uniqueIndex('profiles_name_lower_uq').on(sql`lower(${t.name})`)],
 );
 export type ProfileRow = typeof profiles.$inferSelect;
+
+/**
+ * Published versions of a profile, numbered 1, 2, ... per profile. Never changed: devices move
+ * from the version they have to the latest one by the operations between the two.
+ */
+export const profileVersions = sqliteTable(
+  'profile_versions',
+  {
+    id: text('id').primaryKey(),
+    profileId: text('profile_id')
+      .notNull()
+      .references(() => profiles.id, { onDelete: 'cascade' }),
+    version: integer('version').notNull(),
+    /** The draft it was published from (to compare with and to restore). */
+    draft: text('draft', { mode: 'json' }).$type<ProfileTable[]>().notNull(),
+    /** What devices get, with logical types as the database had them when publishing. */
+    schema: text('schema', { mode: 'json' }).$type<PublishedSchema>().notNull(),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull().default(now),
+  },
+  (t) => [uniqueIndex('profile_versions_profile_version_uq').on(t.profileId, t.version)],
+);
+export type ProfileVersionRow = typeof profileVersions.$inferSelect;
 
 /** The people whose devices synchronize. They never sign in to the web UI. */
 export const syncUsers = sqliteTable(

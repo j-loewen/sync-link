@@ -114,3 +114,46 @@ describe('sqlite: introspection', () => {
     expect(tables.find((t) => t.name === 'kv')?.columns[0]?.autoIncrement).toBe(false);
   });
 });
+
+describe('sqlite: filters', () => {
+  const customers = { schema: null, name: 'customers' };
+  const filter = (sql: string[], params: (string | number | boolean | null)[] = []) => ({ sql, params });
+
+  it('accepts a working filter', async () => {
+    const d = await open(sampleDb());
+    expect(await d.checkFilter(customers, filter(['region_id = ', ' AND email IS NOT NULL'], [null]))).toBeNull();
+    // A trailing comment does not swallow the closing parenthesis.
+    expect(await d.checkFilter(customers, filter(['region_id = 1 -- only the north'], []))).toBeNull();
+  });
+
+  it('reports what is wrong with a filter', async () => {
+    const d = await open(sampleDb());
+    expect(await d.checkFilter(customers, filter(['regoin_id = ', ''], [1]))).toMatch(/no such column: regoin_id/);
+    expect(await d.checkFilter(customers, filter(['region_id = = 1']))).toMatch(/syntax error/);
+    // Placeholders written by hand do not get values.
+    expect(await d.checkFilter(customers, filter(['region_id = ?']))).toMatch(/parameter/i);
+    expect(await d.checkFilter(customers, filter(['1); DELETE FROM customers; SELECT (1']))).not.toBeNull();
+  });
+
+  it('never lets a filter write', async () => {
+    const file = sampleDb();
+    const d = await open(file);
+    expect(await d.checkFilter(customers, filter(['1); DELETE FROM customers; --']))).not.toBeNull();
+    await expect(d.previewRows({ table: customers, columns: ['id'], orderBy: ['id'], filter: filter(['1); DELETE FROM customers; --']), limit: 10 })).rejects.toMatchObject({
+      code: 'filter_invalid',
+    });
+    expect((await d.previewRows({ table: customers, columns: ['id'], orderBy: ['id'], filter: null, limit: 10 })).total).toBe(3);
+  });
+
+  it('previews the matching rows with bound values', async () => {
+    const d = await open(sampleDb());
+    const result = await d.previewRows({ table: customers, columns: ['id', 'name'], orderBy: ['id'], filter: filter(['region_id = ', ''], [1]), limit: 1 });
+    expect(result).toEqual({ rows: [[1, 'Bakery Miller']], matching: 2, total: 3 });
+    // A value is a value, not SQL.
+    const injected = await d.previewRows({ table: customers, columns: ['id'], orderBy: ['id'], filter: filter(['name = ', ''], ["x' OR '1'='1"]), limit: 10 });
+    expect(injected).toEqual({ rows: [], matching: 0, total: 3 });
+    // Booleans become 1/0; null matches nothing.
+    expect((await d.previewRows({ table: customers, columns: ['id'], orderBy: ['id'], filter: filter(['region_id = ', ''], [true]), limit: 10 })).matching).toBe(2);
+    expect((await d.previewRows({ table: customers, columns: ['id'], orderBy: ['id'], filter: filter(['region_id = ', ''], [null]), limit: 10 })).matching).toBe(0);
+  });
+});

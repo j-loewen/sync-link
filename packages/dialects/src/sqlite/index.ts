@@ -2,7 +2,7 @@ import fs from 'node:fs';
 // "better-sqlite3" is an alias of better-sqlite3-multiple-ciphers: prebuilt binaries, no install script.
 import Database from 'better-sqlite3';
 import type { DbColumn, DbForeignKey, DbSchema, DbTable } from '@sync-link/protocol';
-import { DialectError, META_PREFIX, type Dialect } from '../types';
+import { DialectError, META_PREFIX, type Dialect, type FilterParam, type PreviewQuery, type PreviewRows, type SqlFilter, type TableRef } from '../types';
 import { sqliteLogicalType } from './types';
 
 interface TableListRow {
@@ -129,10 +129,67 @@ export class SqliteDialect implements Dialect {
     };
   }
 
+  async checkFilter(table: TableRef, filter: SqlFilter): Promise<string | null> {
+    const db = await this.open();
+    try {
+      // Runs it (LIMIT 0 reads no rows): binding finds placeholders the admin wrote themselves.
+      this.read(() => readOnly(db.prepare(`SELECT 1 FROM ${tableName(table)} WHERE ${condition(filter)} LIMIT 0`)).get(...params(filter)));
+      return null;
+    } catch (err) {
+      if (err instanceof DialectError && err.code === 'filter_invalid') return err.message;
+      throw err;
+    }
+  }
+
+  async previewRows({ table, columns, orderBy, filter, limit }: PreviewQuery): Promise<PreviewRows> {
+    const db = await this.open();
+    const from = tableName(table);
+    const where = filter ? ` WHERE ${condition(filter)}` : '';
+    const values = filter ? params(filter) : [];
+    const order = orderBy.length > 0 ? ` ORDER BY ${orderBy.map(quote).join(', ')}` : '';
+    return this.read(() => {
+      const rows = readOnly(db.prepare(`SELECT ${columns.map(quote).join(', ')} FROM ${from}${where}${order} LIMIT ?`))
+        .raw(true)
+        .all(...values, limit) as unknown[][];
+      const matching = readOnly(db.prepare(`SELECT count(*) FROM ${from}${where}`)).pluck().get(...values) as number;
+      const total = filter ? (db.prepare(`SELECT count(*) FROM ${from}`).pluck().get() as number) : matching;
+      return { rows, matching, total };
+    });
+  }
+
+  /**
+   * Runs a query that contains the admin's filter: SQL errors (syntax, unknown column, wrong
+   * placeholders, more than one statement) are the filter's; anything else is the database's.
+   */
+  private read<T>(fn: () => T): T {
+    try {
+      return fn();
+    } catch (err) {
+      if (err instanceof DialectError) throw err;
+      if ((err as { code?: string }).code === 'SQLITE_ERROR' || err instanceof RangeError || err instanceof TypeError) {
+        throw new DialectError('filter_invalid', (err as Error).message, { cause: err });
+      }
+      throw explain(err, this.target);
+    }
+  }
+
   async close(): Promise<void> {
     this.db?.close();
     this.db = null;
   }
+}
+
+const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
+const tableName = (t: TableRef) => (t.schema ? `${quote(t.schema)}.${quote(t.name)}` : quote(t.name));
+/** The filter in parentheses; on lines of its own, so a trailing -- comment cannot swallow the parenthesis. */
+const condition = (f: SqlFilter) => `(\n${f.sql.join('?')}\n)`;
+/** SQLite has no booleans. */
+const params = (f: SqlFilter) => f.params.map((v: FilterParam) => (typeof v === 'boolean' ? (v ? 1 : 0) : v));
+
+/** Filters only read: a statement that would write is refused before it runs. */
+function readOnly(stmt: Database.Statement): Database.Statement {
+  if (!stmt.readonly) throw new DialectError('filter_invalid', 'The filter must only read data');
+  return stmt;
 }
 
 function foreignKeys(db: Database.Database, table: string, primaryKeys: Map<string, string[]>): DbForeignKey[] {

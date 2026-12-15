@@ -144,4 +144,15 @@ describe('validateProfile', () => {
   it('finds tables that are in the profile twice', () => {
     expect(codes([regions, { ...regions, clientName: 'regions2' }])).toContain('error:duplicate_table');
   });
+
+  it('refuses variables in quotes', () => {
+    expect(codes([orders({ filter: "status = '{{user.username}}'" }), regions])).toEqual(['error:variable_in_quotes']);
+    expect(codes([orders({ filter: "status = '{{user.nope}}'" }), regions])).toEqual(['error:unknown_variable', 'error:variable_in_quotes']);
+  });
+
+  it('reserves _sl_ names on the device for the client libraries', () => {
+    expect(codes([orders({ clientName: '_SL_orders' }), regions])).toEqual(['error:reserved_client_name']);
+    const cols = orders().columns.map((c) => (c.name === 'status' ? { ...c, clientName: '_sl_status' } : c));
+    expect(codes([orders({ columns: cols }), regions])).toEqual(['error:reserved_client_name@status']);
+  });
 });

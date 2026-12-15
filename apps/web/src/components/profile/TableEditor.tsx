@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import {
   Badge,
   Button,
@@ -15,7 +15,7 @@ import {
   Title,
   Tooltip,
 } from '@mantine/core';
-import { IconKey, IconTrash } from '@tabler/icons-react';
+import { IconEye, IconKey, IconTrash } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
 import { acceptsFromClient, allowedModes, availableVariables, effectiveDirection } from '@sync-link/core';
 import {
@@ -31,6 +31,7 @@ import {
   type VariableDefinition,
 } from '@sync-link/protocol';
 import { clientName, directionHint, directionText, modeText, policyText } from '../../lib/profile-text';
+import { PreviewModal } from './PreviewModal';
 
 interface Props {
   table: ProfileTable;
@@ -45,6 +46,7 @@ interface Props {
 export function TableEditor({ table, dbTable, variables, onChange, onRemove }: Props) {
   const { t } = useTranslation();
   const set = (patch: Partial<ProfileTable>) => onChange({ ...table, ...patch });
+  const [previewing, setPreviewing] = useState(false);
 
   const setDirection = (direction: ProfileTable['direction']) => {
     // Modes the new direction does not allow fall back to "as the table".
@@ -57,10 +59,16 @@ export function TableEditor({ table, dbTable, variables, onChange, onRemove }: P
       <Stack>
         <Group justify="space-between">
           <Title order={4}>{table.name}</Title>
-          <Button variant="subtle" color="red" size="xs" leftSection={<IconTrash size={14} />} onClick={onRemove}>
-            {t('profiles.removeTable')}
-          </Button>
+          <Group gap="xs">
+            <Button variant="light" size="xs" leftSection={<IconEye size={14} />} disabled={!dbTable} onClick={() => setPreviewing(true)}>
+              {t('preview.open')}
+            </Button>
+            <Button variant="subtle" color="red" size="xs" leftSection={<IconTrash size={14} />} onClick={onRemove}>
+              {t('profiles.removeTable')}
+            </Button>
+          </Group>
         </Group>
+        {previewing && <PreviewModal table={table} opened onClose={() => setPreviewing(false)} />}
 
         <Group align="flex-end" wrap="wrap">
           <TextInput label={t('profiles.clientTableName')} description={t('profiles.clientNameHint')} value={table.clientName} onChange={(e) => set({ clientName: e.currentTarget.value })} w={240} />

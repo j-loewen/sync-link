@@ -1,0 +1,1848 @@
+{
+  "description": "Conformance cases for client libraries: applying `ops` in order to the device schema `from` must give `to` (tables and columns in any order). `resnapshot` lists the tables whose rows the device loads again afterwards. Generated from packages/core (diffSchemas); packages/core/test/fixtures.test.ts checks them.",
+  "cases": [
+    {
+      "name": "new device: create every table",
+      "from": {
+        "tables": []
+      },
+      "ops": [
+        {
+          "op": "createTable",
+          "table": {
+            "name": "customers",
+            "direction": "twoWay",
+            "primaryKey": [
+              "id"
+            ],
+            "serverAssignedKey": true,
+            "columns": [
+              {
+                "name": "id",
+                "type": {
+                  "kind": "int64"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "name",
+                "type": {
+                  "kind": "string",
+                  "maxLength": 100
+                },
+                "nullable": false,
+                "required": true,
+                "direction": "twoWay"
+              },
+              {
+                "name": "email",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "twoWay"
+              }
+            ]
+          }
+        },
+        {
+          "op": "createTable",
+          "table": {
+            "name": "orders",
+            "direction": "twoWay",
+            "primaryKey": [
+              "id"
+            ],
+            "serverAssignedKey": false,
+            "columns": [
+              {
+                "name": "id",
+                "type": {
+                  "kind": "guid"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "customer_id",
+                "type": {
+                  "kind": "int64"
+                },
+                "nullable": false,
+                "required": true,
+                "direction": "twoWay"
+              },
+              {
+                "name": "status",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "serverToClient"
+              },
+              {
+                "name": "notes",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "clientToServer"
+              }
+            ]
+          }
+        }
+      ],
+      "resnapshot": [
+        "customers",
+        "orders"
+      ],
+      "to": {
+        "tables": [
+          {
+            "name": "customers",
+            "direction": "twoWay",
+            "primaryKey": [
+              "id"
+            ],
+            "serverAssignedKey": true,
+            "columns": [
+              {
+                "name": "id",
+                "type": {
+                  "kind": "int64"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "name",
+                "type": {
+                  "kind": "string",
+                  "maxLength": 100
+                },
+                "nullable": false,
+                "required": true,
+                "direction": "twoWay"
+              },
+              {
+                "name": "email",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "twoWay"
+              }
+            ]
+          },
+          {
+            "name": "orders",
+            "direction": "twoWay",
+            "primaryKey": [
+              "id"
+            ],
+            "serverAssignedKey": false,
+            "columns": [
+              {
+                "name": "id",
+                "type": {
+                  "kind": "guid"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "customer_id",
+                "type": {
+                  "kind": "int64"
+                },
+                "nullable": false,
+                "required": true,
+                "direction": "twoWay"
+              },
+              {
+                "name": "status",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "serverToClient"
+              },
+              {
+                "name": "notes",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "clientToServer"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "add a column",
+      "from": {
+        "tables": [
+          {
+            "name": "customers",
+            "direction": "twoWay",
+            "primaryKey": [
+              "id"
+            ],
+            "serverAssignedKey": true,
+            "columns": [
+              {
+                "name": "id",
+                "type": {
+                  "kind": "int64"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "name",
+                "type": {
+                  "kind": "string",
+                  "maxLength": 100
+                },
+                "nullable": false,
+                "required": true,
+                "direction": "twoWay"
+              },
+              {
+                "name": "email",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "twoWay"
+              }
+            ]
+          },
+          {
+            "name": "orders",
+            "direction": "twoWay",
+            "primaryKey": [
+              "id"
+            ],
+            "serverAssignedKey": false,
+            "columns": [
+              {
+                "name": "id",
+                "type": {
+                  "kind": "guid"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "customer_id",
+                "type": {
+                  "kind": "int64"
+                },
+                "nullable": false,
+                "required": true,
+                "direction": "twoWay"
+              },
+              {
+                "name": "status",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "serverToClient"
+              },
+              {
+                "name": "notes",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "clientToServer"
+              }
+            ]
+          }
+        ]
+      },
+      "ops": [
+        {
+          "op": "addColumn",
+          "table": "customers",
+          "column": {
+            "name": "phone",
+            "type": {
+              "kind": "string",
+              "maxLength": 30
+            },
+            "nullable": true,
+            "required": false,
+            "direction": "twoWay"
+          }
+        }
+      ],
+      "resnapshot": [
+        "customers"
+      ],
+      "to": {
+        "tables": [
+          {
+            "name": "customers",
+            "direction": "twoWay",
+            "primaryKey": [
+              "id"
+            ],
+            "serverAssignedKey": true,
+            "columns": [
+              {
+                "name": "id",
+                "type": {
+                  "kind": "int64"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "name",
+                "type": {
+                  "kind": "string",
+                  "maxLength": 100
+                },
+                "nullable": false,
+                "required": true,
+                "direction": "twoWay"
+              },
+              {
+                "name": "email",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "phone",
+                "type": {
+                  "kind": "string",
+                  "maxLength": 30
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "twoWay"
+              }
+            ]
+          },
+          {
+            "name": "orders",
+            "direction": "twoWay",
+            "primaryKey": [
+              "id"
+            ],
+            "serverAssignedKey": false,
+            "columns": [
+              {
+                "name": "id",
+                "type": {
+                  "kind": "guid"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "customer_id",
+                "type": {
+                  "kind": "int64"
+                },
+                "nullable": false,
+                "required": true,
+                "direction": "twoWay"
+              },
+              {
+                "name": "status",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "serverToClient"
+              },
+              {
+                "name": "notes",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "clientToServer"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "drop a column",
+      "from": {
+        "tables": [
+          {
+            "name": "customers",
+            "direction": "twoWay",
+            "primaryKey": [
+              "id"
+            ],
+            "serverAssignedKey": true,
+            "columns": [
+              {
+                "name": "id",
+                "type": {
+                  "kind": "int64"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "name",
+                "type": {
+                  "kind": "string",
+                  "maxLength": 100
+                },
+                "nullable": false,
+                "required": true,
+                "direction": "twoWay"
+              },
+              {
+                "name": "email",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "twoWay"
+              }
+            ]
+          },
+          {
+            "name": "orders",
+            "direction": "twoWay",
+            "primaryKey": [
+              "id"
+            ],
+            "serverAssignedKey": false,
+            "columns": [
+              {
+                "name": "id",
+                "type": {
+                  "kind": "guid"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "customer_id",
+                "type": {
+                  "kind": "int64"
+                },
+                "nullable": false,
+                "required": true,
+                "direction": "twoWay"
+              },
+              {
+                "name": "status",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "serverToClient"
+              },
+              {
+                "name": "notes",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "clientToServer"
+              }
+            ]
+          }
+        ]
+      },
+      "ops": [
+        {
+          "op": "dropColumn",
+          "table": "orders",
+          "column": "notes"
+        }
+      ],
+      "resnapshot": [],
+      "to": {
+        "tables": [
+          {
+            "name": "customers",
+            "direction": "twoWay",
+            "primaryKey": [
+              "id"
+            ],
+            "serverAssignedKey": true,
+            "columns": [
+              {
+                "name": "id",
+                "type": {
+                  "kind": "int64"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "name",
+                "type": {
+                  "kind": "string",
+                  "maxLength": 100
+                },
+                "nullable": false,
+                "required": true,
+                "direction": "twoWay"
+              },
+              {
+                "name": "email",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "twoWay"
+              }
+            ]
+          },
+          {
+            "name": "orders",
+            "direction": "twoWay",
+            "primaryKey": [
+              "id"
+            ],
+            "serverAssignedKey": false,
+            "columns": [
+              {
+                "name": "id",
+                "type": {
+                  "kind": "guid"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "customer_id",
+                "type": {
+                  "kind": "int64"
+                },
+                "nullable": false,
+                "required": true,
+                "direction": "twoWay"
+              },
+              {
+                "name": "status",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "serverToClient"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "rename a table and a key column",
+      "from": {
+        "tables": [
+          {
+            "name": "customers",
+            "direction": "twoWay",
+            "primaryKey": [
+              "id"
+            ],
+            "serverAssignedKey": true,
+            "columns": [
+              {
+                "name": "id",
+                "type": {
+                  "kind": "int64"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "name",
+                "type": {
+                  "kind": "string",
+                  "maxLength": 100
+                },
+                "nullable": false,
+                "required": true,
+                "direction": "twoWay"
+              },
+              {
+                "name": "email",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "twoWay"
+              }
+            ]
+          },
+          {
+            "name": "orders",
+            "direction": "twoWay",
+            "primaryKey": [
+              "id"
+            ],
+            "serverAssignedKey": false,
+            "columns": [
+              {
+                "name": "id",
+                "type": {
+                  "kind": "guid"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "customer_id",
+                "type": {
+                  "kind": "int64"
+                },
+                "nullable": false,
+                "required": true,
+                "direction": "twoWay"
+              },
+              {
+                "name": "status",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "serverToClient"
+              },
+              {
+                "name": "notes",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "clientToServer"
+              }
+            ]
+          }
+        ]
+      },
+      "ops": [
+        {
+          "op": "renameTable",
+          "table": "orders",
+          "to": "work_orders"
+        },
+        {
+          "op": "renameColumn",
+          "table": "work_orders",
+          "column": "id",
+          "to": "order_id"
+        }
+      ],
+      "resnapshot": [],
+      "to": {
+        "tables": [
+          {
+            "name": "customers",
+            "direction": "twoWay",
+            "primaryKey": [
+              "id"
+            ],
+            "serverAssignedKey": true,
+            "columns": [
+              {
+                "name": "id",
+                "type": {
+                  "kind": "int64"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "name",
+                "type": {
+                  "kind": "string",
+                  "maxLength": 100
+                },
+                "nullable": false,
+                "required": true,
+                "direction": "twoWay"
+              },
+              {
+                "name": "email",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "twoWay"
+              }
+            ]
+          },
+          {
+            "name": "work_orders",
+            "direction": "twoWay",
+            "primaryKey": [
+              "order_id"
+            ],
+            "serverAssignedKey": false,
+            "columns": [
+              {
+                "name": "order_id",
+                "type": {
+                  "kind": "guid"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "customer_id",
+                "type": {
+                  "kind": "int64"
+                },
+                "nullable": false,
+                "required": true,
+                "direction": "twoWay"
+              },
+              {
+                "name": "status",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "serverToClient"
+              },
+              {
+                "name": "notes",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "clientToServer"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "swap two column names",
+      "from": {
+        "tables": [
+          {
+            "name": "customers",
+            "direction": "twoWay",
+            "primaryKey": [
+              "id"
+            ],
+            "serverAssignedKey": true,
+            "columns": [
+              {
+                "name": "id",
+                "type": {
+                  "kind": "int64"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "name",
+                "type": {
+                  "kind": "string",
+                  "maxLength": 100
+                },
+                "nullable": false,
+                "required": true,
+                "direction": "twoWay"
+              },
+              {
+                "name": "email",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "twoWay"
+              }
+            ]
+          },
+          {
+            "name": "orders",
+            "direction": "twoWay",
+            "primaryKey": [
+              "id"
+            ],
+            "serverAssignedKey": false,
+            "columns": [
+              {
+                "name": "id",
+                "type": {
+                  "kind": "guid"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "customer_id",
+                "type": {
+                  "kind": "int64"
+                },
+                "nullable": false,
+                "required": true,
+                "direction": "twoWay"
+              },
+              {
+                "name": "status",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "serverToClient"
+              },
+              {
+                "name": "notes",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "clientToServer"
+              }
+            ]
+          }
+        ]
+      },
+      "ops": [
+        {
+          "op": "renameColumn",
+          "table": "customers",
+          "column": "name",
+          "to": "_sl_tmp_0"
+        },
+        {
+          "op": "renameColumn",
+          "table": "customers",
+          "column": "email",
+          "to": "_sl_tmp_1"
+        },
+        {
+          "op": "renameColumn",
+          "table": "customers",
+          "column": "_sl_tmp_0",
+          "to": "email"
+        },
+        {
+          "op": "renameColumn",
+          "table": "customers",
+          "column": "_sl_tmp_1",
+          "to": "name"
+        }
+      ],
+      "resnapshot": [],
+      "to": {
+        "tables": [
+          {
+            "name": "customers",
+            "direction": "twoWay",
+            "primaryKey": [
+              "id"
+            ],
+            "serverAssignedKey": true,
+            "columns": [
+              {
+                "name": "id",
+                "type": {
+                  "kind": "int64"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "email",
+                "type": {
+                  "kind": "string",
+                  "maxLength": 100
+                },
+                "nullable": false,
+                "required": true,
+                "direction": "twoWay"
+              },
+              {
+                "name": "name",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "twoWay"
+              }
+            ]
+          },
+          {
+            "name": "orders",
+            "direction": "twoWay",
+            "primaryKey": [
+              "id"
+            ],
+            "serverAssignedKey": false,
+            "columns": [
+              {
+                "name": "id",
+                "type": {
+                  "kind": "guid"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "customer_id",
+                "type": {
+                  "kind": "int64"
+                },
+                "nullable": false,
+                "required": true,
+                "direction": "twoWay"
+              },
+              {
+                "name": "status",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "serverToClient"
+              },
+              {
+                "name": "notes",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "clientToServer"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "change a type and nullability",
+      "from": {
+        "tables": [
+          {
+            "name": "customers",
+            "direction": "twoWay",
+            "primaryKey": [
+              "id"
+            ],
+            "serverAssignedKey": true,
+            "columns": [
+              {
+                "name": "id",
+                "type": {
+                  "kind": "int64"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "name",
+                "type": {
+                  "kind": "string",
+                  "maxLength": 100
+                },
+                "nullable": false,
+                "required": true,
+                "direction": "twoWay"
+              },
+              {
+                "name": "email",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "twoWay"
+              }
+            ]
+          },
+          {
+            "name": "orders",
+            "direction": "twoWay",
+            "primaryKey": [
+              "id"
+            ],
+            "serverAssignedKey": false,
+            "columns": [
+              {
+                "name": "id",
+                "type": {
+                  "kind": "guid"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "customer_id",
+                "type": {
+                  "kind": "int64"
+                },
+                "nullable": false,
+                "required": true,
+                "direction": "twoWay"
+              },
+              {
+                "name": "status",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "serverToClient"
+              },
+              {
+                "name": "notes",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "clientToServer"
+              }
+            ]
+          }
+        ]
+      },
+      "ops": [
+        {
+          "op": "alterColumn",
+          "table": "customers",
+          "column": {
+            "name": "email",
+            "type": {
+              "kind": "string",
+              "maxLength": 200
+            },
+            "nullable": false,
+            "required": false,
+            "direction": "twoWay"
+          }
+        }
+      ],
+      "resnapshot": [
+        "customers"
+      ],
+      "to": {
+        "tables": [
+          {
+            "name": "customers",
+            "direction": "twoWay",
+            "primaryKey": [
+              "id"
+            ],
+            "serverAssignedKey": true,
+            "columns": [
+              {
+                "name": "id",
+                "type": {
+                  "kind": "int64"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "name",
+                "type": {
+                  "kind": "string",
+                  "maxLength": 100
+                },
+                "nullable": false,
+                "required": true,
+                "direction": "twoWay"
+              },
+              {
+                "name": "email",
+                "type": {
+                  "kind": "string",
+                  "maxLength": 200
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              }
+            ]
+          },
+          {
+            "name": "orders",
+            "direction": "twoWay",
+            "primaryKey": [
+              "id"
+            ],
+            "serverAssignedKey": false,
+            "columns": [
+              {
+                "name": "id",
+                "type": {
+                  "kind": "guid"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "customer_id",
+                "type": {
+                  "kind": "int64"
+                },
+                "nullable": false,
+                "required": true,
+                "direction": "twoWay"
+              },
+              {
+                "name": "status",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "serverToClient"
+              },
+              {
+                "name": "notes",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "clientToServer"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "change a table direction",
+      "from": {
+        "tables": [
+          {
+            "name": "customers",
+            "direction": "twoWay",
+            "primaryKey": [
+              "id"
+            ],
+            "serverAssignedKey": true,
+            "columns": [
+              {
+                "name": "id",
+                "type": {
+                  "kind": "int64"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "name",
+                "type": {
+                  "kind": "string",
+                  "maxLength": 100
+                },
+                "nullable": false,
+                "required": true,
+                "direction": "twoWay"
+              },
+              {
+                "name": "email",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "twoWay"
+              }
+            ]
+          },
+          {
+            "name": "orders",
+            "direction": "twoWay",
+            "primaryKey": [
+              "id"
+            ],
+            "serverAssignedKey": false,
+            "columns": [
+              {
+                "name": "id",
+                "type": {
+                  "kind": "guid"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "customer_id",
+                "type": {
+                  "kind": "int64"
+                },
+                "nullable": false,
+                "required": true,
+                "direction": "twoWay"
+              },
+              {
+                "name": "status",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "serverToClient"
+              },
+              {
+                "name": "notes",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "clientToServer"
+              }
+            ]
+          }
+        ]
+      },
+      "ops": [
+        {
+          "op": "alterColumn",
+          "table": "orders",
+          "column": {
+            "name": "id",
+            "type": {
+              "kind": "guid"
+            },
+            "nullable": false,
+            "required": false,
+            "direction": "serverToClient"
+          }
+        },
+        {
+          "op": "alterColumn",
+          "table": "orders",
+          "column": {
+            "name": "customer_id",
+            "type": {
+              "kind": "int64"
+            },
+            "nullable": false,
+            "required": true,
+            "direction": "serverToClient"
+          }
+        },
+        {
+          "op": "alterColumn",
+          "table": "orders",
+          "column": {
+            "name": "notes",
+            "type": {
+              "kind": "text"
+            },
+            "nullable": true,
+            "required": false,
+            "direction": "serverToClient"
+          }
+        },
+        {
+          "op": "alterTable",
+          "table": "orders",
+          "direction": "serverToClient",
+          "serverAssignedKey": false
+        }
+      ],
+      "resnapshot": [
+        "orders"
+      ],
+      "to": {
+        "tables": [
+          {
+            "name": "customers",
+            "direction": "twoWay",
+            "primaryKey": [
+              "id"
+            ],
+            "serverAssignedKey": true,
+            "columns": [
+              {
+                "name": "id",
+                "type": {
+                  "kind": "int64"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "name",
+                "type": {
+                  "kind": "string",
+                  "maxLength": 100
+                },
+                "nullable": false,
+                "required": true,
+                "direction": "twoWay"
+              },
+              {
+                "name": "email",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "twoWay"
+              }
+            ]
+          },
+          {
+            "name": "orders",
+            "direction": "serverToClient",
+            "primaryKey": [
+              "id"
+            ],
+            "serverAssignedKey": false,
+            "columns": [
+              {
+                "name": "id",
+                "type": {
+                  "kind": "guid"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "serverToClient"
+              },
+              {
+                "name": "customer_id",
+                "type": {
+                  "kind": "int64"
+                },
+                "nullable": false,
+                "required": true,
+                "direction": "serverToClient"
+              },
+              {
+                "name": "status",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "serverToClient"
+              },
+              {
+                "name": "notes",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "serverToClient"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "change a primary key: create the table again",
+      "from": {
+        "tables": [
+          {
+            "name": "customers",
+            "direction": "twoWay",
+            "primaryKey": [
+              "id"
+            ],
+            "serverAssignedKey": true,
+            "columns": [
+              {
+                "name": "id",
+                "type": {
+                  "kind": "int64"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "name",
+                "type": {
+                  "kind": "string",
+                  "maxLength": 100
+                },
+                "nullable": false,
+                "required": true,
+                "direction": "twoWay"
+              },
+              {
+                "name": "email",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "twoWay"
+              }
+            ]
+          },
+          {
+            "name": "orders",
+            "direction": "twoWay",
+            "primaryKey": [
+              "id"
+            ],
+            "serverAssignedKey": false,
+            "columns": [
+              {
+                "name": "id",
+                "type": {
+                  "kind": "guid"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "customer_id",
+                "type": {
+                  "kind": "int64"
+                },
+                "nullable": false,
+                "required": true,
+                "direction": "twoWay"
+              },
+              {
+                "name": "status",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "serverToClient"
+              },
+              {
+                "name": "notes",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "clientToServer"
+              }
+            ]
+          }
+        ]
+      },
+      "ops": [
+        {
+          "op": "dropTable",
+          "table": "orders"
+        },
+        {
+          "op": "createTable",
+          "table": {
+            "name": "orders",
+            "direction": "twoWay",
+            "primaryKey": [
+              "id",
+              "customer_id"
+            ],
+            "serverAssignedKey": false,
+            "columns": [
+              {
+                "name": "id",
+                "type": {
+                  "kind": "guid"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "customer_id",
+                "type": {
+                  "kind": "int64"
+                },
+                "nullable": false,
+                "required": true,
+                "direction": "twoWay"
+              },
+              {
+                "name": "status",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "serverToClient"
+              },
+              {
+                "name": "notes",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "clientToServer"
+              }
+            ]
+          }
+        }
+      ],
+      "resnapshot": [
+        "orders"
+      ],
+      "to": {
+        "tables": [
+          {
+            "name": "customers",
+            "direction": "twoWay",
+            "primaryKey": [
+              "id"
+            ],
+            "serverAssignedKey": true,
+            "columns": [
+              {
+                "name": "id",
+                "type": {
+                  "kind": "int64"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "name",
+                "type": {
+                  "kind": "string",
+                  "maxLength": 100
+                },
+                "nullable": false,
+                "required": true,
+                "direction": "twoWay"
+              },
+              {
+                "name": "email",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "twoWay"
+              }
+            ]
+          },
+          {
+            "name": "orders",
+            "direction": "twoWay",
+            "primaryKey": [
+              "id",
+              "customer_id"
+            ],
+            "serverAssignedKey": false,
+            "columns": [
+              {
+                "name": "id",
+                "type": {
+                  "kind": "guid"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "customer_id",
+                "type": {
+                  "kind": "int64"
+                },
+                "nullable": false,
+                "required": true,
+                "direction": "twoWay"
+              },
+              {
+                "name": "status",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "serverToClient"
+              },
+              {
+                "name": "notes",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "clientToServer"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "remove a table, add another one",
+      "from": {
+        "tables": [
+          {
+            "name": "customers",
+            "direction": "twoWay",
+            "primaryKey": [
+              "id"
+            ],
+            "serverAssignedKey": true,
+            "columns": [
+              {
+                "name": "id",
+                "type": {
+                  "kind": "int64"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "name",
+                "type": {
+                  "kind": "string",
+                  "maxLength": 100
+                },
+                "nullable": false,
+                "required": true,
+                "direction": "twoWay"
+              },
+              {
+                "name": "email",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "twoWay"
+              }
+            ]
+          },
+          {
+            "name": "orders",
+            "direction": "twoWay",
+            "primaryKey": [
+              "id"
+            ],
+            "serverAssignedKey": false,
+            "columns": [
+              {
+                "name": "id",
+                "type": {
+                  "kind": "guid"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "customer_id",
+                "type": {
+                  "kind": "int64"
+                },
+                "nullable": false,
+                "required": true,
+                "direction": "twoWay"
+              },
+              {
+                "name": "status",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "serverToClient"
+              },
+              {
+                "name": "notes",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "clientToServer"
+              }
+            ]
+          }
+        ]
+      },
+      "ops": [
+        {
+          "op": "dropTable",
+          "table": "orders"
+        },
+        {
+          "op": "createTable",
+          "table": {
+            "name": "regions",
+            "direction": "serverToClient",
+            "primaryKey": [
+              "id"
+            ],
+            "serverAssignedKey": false,
+            "columns": [
+              {
+                "name": "id",
+                "type": {
+                  "kind": "int32"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "name",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "twoWay"
+              }
+            ]
+          }
+        }
+      ],
+      "resnapshot": [
+        "regions"
+      ],
+      "to": {
+        "tables": [
+          {
+            "name": "customers",
+            "direction": "twoWay",
+            "primaryKey": [
+              "id"
+            ],
+            "serverAssignedKey": true,
+            "columns": [
+              {
+                "name": "id",
+                "type": {
+                  "kind": "int64"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "name",
+                "type": {
+                  "kind": "string",
+                  "maxLength": 100
+                },
+                "nullable": false,
+                "required": true,
+                "direction": "twoWay"
+              },
+              {
+                "name": "email",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "twoWay"
+              }
+            ]
+          },
+          {
+            "name": "regions",
+            "direction": "serverToClient",
+            "primaryKey": [
+              "id"
+            ],
+            "serverAssignedKey": false,
+            "columns": [
+              {
+                "name": "id",
+                "type": {
+                  "kind": "int32"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "name",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "twoWay"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

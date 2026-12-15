@@ -28,9 +28,11 @@ apps/server/src/   index.ts (starts both listeners, or runs a cli.ts command), a
 apps/server/test/  vitest; helpers.ts has makeApps() and a browser-like client()
 apps/web/src/      admin SPA: pages/, api.ts, router.tsx, i18n.ts, locales/en.json
 packages/protocol/ zod schemas + types of the device protocol and admin API (TS source, no build);
-                   logical-types.ts = the database-neutral column types
-packages/core/     pure sync logic shared by server and TS clients: column modes, template variables,
-                   profile validation (later: merge, schema diff)
+                   logical-types.ts = the database-neutral column types; schema.ts = device schema + ops;
+                   fixtures/*.json = conformance cases for client libraries (core tests check them)
+packages/core/     pure sync logic shared by server and TS clients: column modes, template variables and
+                   filter parsing, profile validation, publishing (buildPublishedSchema), schema diff/apply
+                   (later: merge)
 packages/dialects/ one adapter per target database type behind the `Dialect` interface (types.ts);
                    sqlite/ so far. Tests run against samples/sample.sql
 samples/           sample.sql: sample business database (`npm run sample-db` creates it)
@@ -58,7 +60,10 @@ samples/           sample.sql: sample business database (`npm run sample-db` cre
   All vendor-specific SQL lives in `packages/dialects`; the server talks to the `Dialect` interface.
 - **A broken target database never stops the server**: `TargetDb` (`apps/server/src/target/`) keeps
   the error as status, the web UI shows it, and it retries.
-- **Filter variables (`{{user.x}}`) are always bound as parameters**, never concatenated into SQL.
+- **Filter variables (`{{user.x}}`) are always bound as parameters**, never concatenated into SQL:
+  core's `parseFilter` splits a filter into SQL pieces + variables; dialects join them with placeholders.
+- **Published profile versions are immutable.** Devices move between versions by `diffSchemas` ops;
+  a change to the diff or op set needs a fixture case in `packages/protocol/fixtures/schema-ops.json`.
 - **Don't add dependencies that need install scripts or a native build** (`.npmrc` and the Dockerfile
   disable them). `better-sqlite3` is an alias of `better-sqlite3-multiple-ciphers` for its prebuilt binaries.
 - **Schema changes of the config DB need a migration** (`db:generate`); check the generated SQL.

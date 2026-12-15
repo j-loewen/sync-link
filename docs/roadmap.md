@@ -133,7 +133,7 @@ last_seen, blocked) · profiles (draft JSON) · profile_versions (immutable publ
 5. **Profile designer**, in two parts:
    - 5a ✅ tables, columns, table direction + column sync modes, filters, policies, defaults, validation
      against the target database, user assignment.
-   - 5b filter preview (rows a user would get, filter SQL checked by the dialect), publish → versions →
+   - 5b ✅ filter preview (rows a user would get, filter SQL checked by the dialect), publish → versions →
      diff ops (unit tests with fixtures).
 6. **Change tracking (SQLite):** `_sl_` objects and triggers, install and uninstall from the UI, origin tagging.
 7. **Protocol v1, pull side:** login, handshake with schema delta, snapshot paging, incremental pull, filter-exit

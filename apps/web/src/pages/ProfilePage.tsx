@@ -19,18 +19,22 @@ import {
   TextInput,
   Textarea,
   Title,
+  Tooltip,
 } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
-import { IconAlertCircle, IconAlertTriangle, IconArrowLeft, IconDots, IconPlus, IconTrash } from '@tabler/icons-react';
+import { IconAlertTriangle, IconArrowLeft, IconDots, IconHistory, IconPlus, IconSend, IconTrash } from '@tabler/icons-react';
 import { Link, useBlocker, useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
-import type { DbTable, ProfileDto, ProfileIssue, ProfileTable } from '@sync-link/protocol';
+import type { DbTable, ProfileDto, ProfileTable } from '@sync-link/protocol';
 import { errorMessage } from '../api';
 import { ConfirmModal } from '../components/ConfirmModal';
+import { HistoryModal } from '../components/profile/HistoryModal';
+import { IssueList } from '../components/profile/IssueList';
+import { PublishModal } from '../components/profile/PublishModal';
 import { TableEditor } from '../components/profile/TableEditor';
 import { useDatabaseSchema, useDatabaseStatus } from '../database';
-import { clientName, directionText, issueText } from '../lib/profile-text';
+import { clientName, directionText } from '../lib/profile-text';
 import { useDeleteProfile, useProfile, useProfileValidation, useSaveProfile, useSetProfileUsers } from '../profiles';
 import { useUsers, useVariables } from '../users';
 
@@ -73,6 +77,8 @@ function Editor({ saved, selectedTable }: { saved: ProfileDto; selectedTable: st
   const variables = useVariables();
   const [draft, setDraft] = useState<Draft>(() => toDraft(saved));
   const dirty = JSON.stringify(draft) !== JSON.stringify(toDraft(saved));
+  const [publishing, setPublishing] = useState(false);
+  const [history, setHistory] = useState(false);
 
   // Leaving with unsaved changes asks first (other pages and closing the tab; switching tables is fine).
   useBlocker({
@@ -135,6 +141,7 @@ function Editor({ saved, selectedTable }: { saved: ProfileDto; selectedTable: st
                 {t('profiles.databaseNotChecked')}
               </Badge>
             )}
+            <PublishedBadges profile={saved} />
           </Group>
         </Stack>
         <Group>
@@ -149,10 +156,17 @@ function Editor({ saved, selectedTable }: { saved: ProfileDto; selectedTable: st
           <Button disabled={!dirty} loading={save.isPending} onClick={submit}>
             {t('common.save')}
           </Button>
-          <ProfileMenu profile={saved} />
+          <Tooltip label={t('publish.saveFirst')} disabled={!dirty}>
+            <Button variant="light" leftSection={<IconSend size={16} />} disabled={dirty} onClick={() => setPublishing(true)}>
+              {t('publish.open')}
+            </Button>
+          </Tooltip>
+          <ProfileMenu profile={saved} onHistory={() => setHistory(true)} />
         </Group>
       </Group>
       {save.isError && <Alert color="red">{errorMessage(save.error)}</Alert>}
+      <PublishModal profileId={saved.id} opened={publishing} onClose={() => setPublishing(false)} />
+      <HistoryModal profileId={saved.id} opened={history} dirty={dirty} onClose={() => setHistory(false)} onRestored={(p) => setDraft(toDraft(p))} />
       {general.length > 0 && <IssueList issues={general} />}
 
       <SimpleGrid cols={{ base: 1, md: 2 }}>
@@ -286,7 +300,31 @@ function AssignedUsers({ profile }: { profile: ProfileDto }) {
   );
 }
 
-function ProfileMenu({ profile }: { profile: ProfileDto }) {
+/** Which version devices get, and whether the draft has changed since. */
+function PublishedBadges({ profile }: { profile: ProfileDto }) {
+  const { t } = useTranslation();
+  if (!profile.published) {
+    return (
+      <Badge color="gray" variant="outline">
+        {t('publish.notPublished')}
+      </Badge>
+    );
+  }
+  return (
+    <>
+      <Badge color="teal" variant="outline">
+        {t('publish.version', { version: profile.published.version })}
+      </Badge>
+      {profile.published.draftChanged && (
+        <Badge color="orange" variant="outline">
+          {t('publish.draftChanged')}
+        </Badge>
+      )}
+    </>
+  );
+}
+
+function ProfileMenu({ profile, onHistory }: { profile: ProfileDto; onHistory: () => void }) {
   const { t } = useTranslation();
   const remove = useDeleteProfile();
   const navigate = useNavigate();
@@ -300,6 +338,9 @@ function ProfileMenu({ profile }: { profile: ProfileDto }) {
           </ActionIcon>
         </Menu.Target>
         <Menu.Dropdown>
+          <Menu.Item leftSection={<IconHistory size={16} />} onClick={onHistory}>
+            {t('history.title')}
+          </Menu.Item>
           <Menu.Item color="red" leftSection={<IconTrash size={16} />} onClick={() => setAsking(true)}>
             {t('profiles.delete')}
           </Menu.Item>
@@ -322,25 +363,5 @@ function ProfileMenu({ profile }: { profile: ProfileDto }) {
         {t('profiles.deleteConfirm', { name: profile.name, count: profile.userIds.length })}
       </ConfirmModal>
     </>
-  );
-}
-
-function IssueList({ issues }: { issues: ProfileIssue[] }) {
-  const { t } = useTranslation();
-  if (issues.length === 0) return null;
-  const sorted = [...issues].sort((a, b) => (a.severity === b.severity ? 0 : a.severity === 'error' ? -1 : 1));
-  return (
-    <Stack gap={4}>
-      {sorted.map((issue, i) => (
-        <Alert
-          key={`${issue.code}-${issue.column ?? ''}-${i}`}
-          color={issue.severity === 'error' ? 'red' : 'orange'}
-          icon={issue.severity === 'error' ? <IconAlertCircle size={16} /> : <IconAlertTriangle size={16} />}
-          py={6}
-        >
-          <Text size="sm">{issueText(t, issue)}</Text>
-        </Alert>
-      ))}
-    </Stack>
   );
 }

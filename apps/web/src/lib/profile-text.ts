@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next';
-import type { ColumnMode, ConflictPolicy, ProfileIssue, ProfileTable } from '@sync-link/protocol';
+import type { ColumnMode, ConflictPolicy, ProfileIssue, ProfileTable, SchemaOp } from '@sync-link/protocol';
 
 /** An issue in the UI language; unknown codes fall back to the server's English text. */
 export function issueText(t: TFunction, issue: ProfileIssue): string {
@@ -41,6 +41,12 @@ export function issueText(t: TFunction, issue: ProfileIssue): string {
       return t('profileIssues.default_not_used', p);
     case 'reference_not_synced':
       return t('profileIssues.reference_not_synced', p);
+    case 'variable_in_quotes':
+      return t('profileIssues.variable_in_quotes', p);
+    case 'reserved_client_name':
+      return t('profileIssues.reserved_client_name', p);
+    case 'filter_invalid':
+      return t('profileIssues.filter_invalid', p);
     default:
       return issue.message;
   }
@@ -95,4 +101,47 @@ export function policyText(t: TFunction, p: ConflictPolicy): string {
     case 'manual':
       return t('profiles.policyManual');
   }
+}
+
+/** Middle names of renames that swap names: not worth showing. */
+const TEMP = '_sl_tmp_';
+
+/**
+ * Schema operations as lines for people: renames through temporary names (swaps) are shown as
+ * one rename each.
+ */
+export function changeLines(t: TFunction, ops: SchemaOp[]): { kind: 'add' | 'remove' | 'rename' | 'change'; text: string }[] {
+  const original = new Map<string, string>();
+  const lines: { kind: 'add' | 'remove' | 'rename' | 'change'; text: string }[] = [];
+  for (const op of ops) {
+    switch (op.op) {
+      case 'createTable':
+        lines.push({ kind: 'add', text: t('changes.createTable', { table: op.table.name }) });
+        break;
+      case 'dropTable':
+        lines.push({ kind: 'remove', text: t('changes.dropTable', { table: op.table }) });
+        break;
+      case 'renameTable':
+        if (op.to.startsWith(TEMP)) original.set(`t:${op.to}`, op.table);
+        else lines.push({ kind: 'rename', text: t('changes.renameTable', { table: original.get(`t:${op.table}`) ?? op.table, to: op.to }) });
+        break;
+      case 'alterTable':
+        lines.push({ kind: 'change', text: t('changes.alterTable', { table: op.table, direction: directionText(t, op.direction) }) });
+        break;
+      case 'addColumn':
+        lines.push({ kind: 'add', text: t('changes.addColumn', { table: op.table, column: op.column.name }) });
+        break;
+      case 'dropColumn':
+        lines.push({ kind: 'remove', text: t('changes.dropColumn', { table: op.table, column: op.column }) });
+        break;
+      case 'renameColumn':
+        if (op.to.startsWith(TEMP)) original.set(`c:${op.table}:${op.to}`, op.column);
+        else lines.push({ kind: 'rename', text: t('changes.renameColumn', { table: op.table, column: original.get(`c:${op.table}:${op.column}`) ?? op.column, to: op.to }) });
+        break;
+      case 'alterColumn':
+        lines.push({ kind: 'change', text: t('changes.alterColumn', { table: op.table, column: op.column.name }) });
+        break;
+    }
+  }
+  return lines;
 }

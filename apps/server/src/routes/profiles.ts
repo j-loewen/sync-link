@@ -1,16 +1,28 @@
 import type { FastifyInstance } from 'fastify';
-import { validateProfile } from '@sync-link/core';
-import { createProfileSchema, saveProfileSchema, setProfileUsersSchema, validateProfileSchema, type DbSchema, type ProfileValidation } from '@sync-link/protocol';
+import {
+  createProfileSchema,
+  previewTableSchema,
+  publishProfileSchema,
+  saveProfileSchema,
+  setProfileUsersSchema,
+  validateProfileSchema,
+  type DbSchema,
+  type ProfileIssue,
+  type ProfileValidation,
+} from '@sync-link/protocol';
 import type { Db } from '../db';
 import { HttpError, parse } from '../lib/errors';
 import { requireAdmin } from '../plugins/auth';
+import { previewTable } from '../services/preview';
+import { checkProfile } from '../services/profile-check';
+import { getVersion, listVersions, publishProfile, restoreVersion } from '../services/profile-versions';
 import { createProfile, deleteProfile, getProfile, listProfiles, saveProfile, setProfileUsers } from '../services/profiles';
-import { listVariables } from '../services/variables';
 import type { TargetDb } from '../target/target-db';
 
 type IdParams = { Params: { id: string } };
+type VersionParams = { Params: { id: string; version: string } };
 
-/** Admin API: sync profiles (drafts) and their validation. */
+/** Admin API: sync profiles (drafts), their validation, preview, published versions. */
 export async function profileRoutes(app: FastifyInstance, { db, target }: { db: Db; target: TargetDb }) {
   app.addHook('onRequest', async (req) => {
     requireAdmin(req);
@@ -35,7 +47,23 @@ export async function profileRoutes(app: FastifyInstance, { db, target }: { db: 
     } catch (err) {
       if (!(err instanceof HttpError)) throw err;
     }
-    const issues = validateProfile({ tables, database, userVariables: listVariables(db).map((v) => v.name) });
+    let issues: ProfileIssue[];
+    try {
+      issues = await checkProfile(db, target, tables, database);
+    } catch (err) {
+      // The database failed while checking filters: report what can be checked without it.
+      if (!(err instanceof HttpError)) throw err;
+      database = null;
+      issues = await checkProfile(db, target, tables, null);
+    }
     return { issues, databaseChecked: database !== null };
   });
+
+  /** The rows a user's device would get of a table as edited. */
+  app.post('/api/profiles/preview', async (req) => previewTable(db, target, parse(previewTableSchema, req.body)));
+
+  app.post<IdParams>('/api/profiles/:id/publish', async (req) => publishProfile(db, target, req.params.id, parse(publishProfileSchema, req.body ?? {})));
+  app.get<IdParams>('/api/profiles/:id/versions', async (req) => listVersions(db, req.params.id));
+  app.get<VersionParams>('/api/profiles/:id/versions/:version', async (req) => getVersion(db, req.params.id, Number(req.params.version)));
+  app.post<VersionParams>('/api/profiles/:id/versions/:version/restore', async (req) => restoreVersion(db, req.params.id, Number(req.params.version)));
 }

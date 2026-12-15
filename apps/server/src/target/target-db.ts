@@ -43,17 +43,24 @@ export class TargetDb {
    */
   async schema({ fresh = false } = {}): Promise<DbSchema> {
     if (!fresh && this.cachedSchema && Date.now() - this.cachedSchema.at < SCHEMA_TTL_MS) return this.cachedSchema.schema;
+    const schema = await this.run((d) => d.introspect());
+    this.cachedSchema = { schema, at: Date.now() };
+    return schema;
+  }
+
+  /**
+   * Runs something on the adapter. A bad filter becomes 400 filter_invalid; any other database
+   * problem 503 db_unavailable (and a new check of the connection).
+   */
+  async run<T>(fn: (dialect: Dialect) => Promise<T>): Promise<T> {
     const dialect = await this.use();
     try {
-      const schema = await dialect.introspect();
-      this.cachedSchema = { schema, at: Date.now() };
-      return schema;
+      return await fn(dialect);
     } catch (err) {
-      if (err instanceof DialectError) {
-        void this.check();
-        throw new HttpError(503, 'db_unavailable', err.message);
-      }
-      throw err;
+      if (!(err instanceof DialectError)) throw err;
+      if (err.code === 'filter_invalid') throw new HttpError(400, 'filter_invalid', `The filter does not work: ${err.message}`);
+      void this.check();
+      throw new HttpError(503, 'db_unavailable', err.message);
     }
   }
 

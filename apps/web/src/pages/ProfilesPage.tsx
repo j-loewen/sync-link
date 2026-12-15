@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Alert, Button, Card, Group, Loader, Modal, Stack, Table, Text, TextInput, Textarea, Title } from '@mantine/core';
+import { Alert, Badge, Button, Card, Group, Loader, Modal, Stack, Table, Text, TextInput, Textarea, Title } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
 import { useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
@@ -39,6 +39,7 @@ export function ProfilesPage() {
                 <Table.Th>{t('profiles.name')}</Table.Th>
                 <Table.Th>{t('profiles.tables')}</Table.Th>
                 <Table.Th>{t('profiles.users')}</Table.Th>
+                <Table.Th>{t('publish.published')}</Table.Th>
                 <Table.Th>{t('profiles.changed')}</Table.Th>
               </Table.Tr>
             </Table.Thead>
@@ -60,6 +61,22 @@ export function ProfilesPage() {
                   </Table.Td>
                   <Table.Td>
                     <Text size="sm">{p.userCount}</Text>
+                  </Table.Td>
+                  <Table.Td>
+                    {p.published ? (
+                      <Group gap={6}>
+                        <Text size="sm">{t('publish.version', { version: p.published.version })}</Text>
+                        {p.published.draftChanged && (
+                          <Badge size="xs" color="orange" variant="light">
+                            {t('publish.draftChanged')}
+                          </Badge>
+                        )}
+                      </Group>
+                    ) : (
+                      <Text size="sm" c="dimmed">
+                        {t('publish.notPublished')}
+                      </Text>
+                    )}
                   </Table.Td>
                   <Table.Td>
                     <Text size="sm">{timeAgo(p.updatedAt)}</Text>

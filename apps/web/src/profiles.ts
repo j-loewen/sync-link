@@ -1,10 +1,24 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { CreateProfileInput, ProfileDto, ProfileSummaryDto, ProfileTable, ProfileValidation, SaveProfileInput } from '@sync-link/protocol';
+import type {
+  CreateProfileInput,
+  PreviewResult,
+  PreviewTableInput,
+  ProfileDto,
+  ProfileSummaryDto,
+  ProfileTable,
+  ProfileValidation,
+  ProfileVersionDto,
+  ProfileVersionSummaryDto,
+  PublishResult,
+  SaveProfileInput,
+} from '@sync-link/protocol';
 import { api } from './api';
 
 const keys = {
   list: ['profiles'] as const,
   one: (id: string) => ['profiles', id] as const,
+  versions: (id: string) => ['profiles', id, 'versions'] as const,
+  version: (id: string, version: number) => ['profiles', id, 'versions', version] as const,
 };
 
 export const useProfiles = () => useQuery({ queryKey: keys.list, queryFn: () => api<ProfileSummaryDto[]>('/profiles') });
@@ -61,3 +75,56 @@ export function useProfileValidation(tables: ProfileTable[]) {
     staleTime: 10_000,
   });
 }
+
+/** What publishing the saved draft would do (issues, changes); asked afresh every time. */
+export const usePublishCheck = (id: string, enabled: boolean) =>
+  useQuery({
+    queryKey: ['profiles', id, 'publish-check'],
+    queryFn: () => api<PublishResult>(`/profiles/${id}/publish`, 'POST', { dryRun: true }),
+    enabled,
+    gcTime: 0,
+    staleTime: 0,
+  });
+
+export function usePublishProfile(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api<PublishResult>(`/profiles/${id}/publish`, 'POST', {}),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.one(id), exact: true });
+      void qc.invalidateQueries({ queryKey: keys.versions(id) });
+      void qc.invalidateQueries({ queryKey: keys.list, exact: true });
+    },
+  });
+}
+
+export const useVersions = (id: string, enabled = true) =>
+  useQuery({ queryKey: keys.versions(id), queryFn: () => api<ProfileVersionSummaryDto[]>(`/profiles/${id}/versions`), enabled });
+
+export const useVersion = (id: string, version: number | null) =>
+  useQuery({
+    queryKey: keys.version(id, version ?? 0),
+    queryFn: () => api<ProfileVersionDto>(`/profiles/${id}/versions/${version}`),
+    enabled: version !== null,
+    staleTime: Infinity, // versions never change
+  });
+
+export function useRestoreVersion(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (version: number) => api<ProfileDto>(`/profiles/${id}/versions/${version}/restore`, 'POST', {}),
+    onSuccess: (profile) => {
+      qc.setQueryData(keys.one(id), profile);
+      void qc.invalidateQueries({ queryKey: keys.list, exact: true });
+    },
+  });
+}
+
+/** Rows a user would get of a table as edited; null input: nothing to ask. */
+export const usePreview = (input: PreviewTableInput | null) =>
+  useQuery({
+    queryKey: ['profile-preview', input],
+    queryFn: () => api<PreviewResult>('/profiles/preview', 'POST', input),
+    enabled: input !== null,
+    retry: false,
+  });
