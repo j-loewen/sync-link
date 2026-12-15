@@ -7,6 +7,8 @@ import { loadConfig } from './config';
 import { checkDataDir } from './data-dir';
 import { openConfigDb } from './db';
 import { buildSyncApp } from './sync-app';
+import { TargetDb } from './target/target-db';
+import { createLogger } from './logger';
 
 const config = loadConfig();
 if (await runCli(process.argv.slice(2), config)) process.exit();
@@ -23,8 +25,10 @@ try {
   process.exit(1);
 }
 const db = openConfigDb(config.configDbPath);
-const admin = await buildAdminApp(config, db);
-const sync = await buildSyncApp(config, db);
+const log = createLogger(config);
+const target = new TargetDb(config.targetDb, log);
+const admin = await buildAdminApp(config, db, target, log);
+const sync = await buildSyncApp(config, db, target, log);
 
 let closing = false;
 async function shutdown(signal: string) {
@@ -32,6 +36,7 @@ async function shutdown(signal: string) {
   closing = true;
   admin.log.info(`${signal} received, shutting down`);
   await Promise.allSettled([sync.close(), admin.close()]);
+  await target.close();
   db.$client.close();
   process.exit(0);
 }
@@ -41,4 +46,6 @@ process.on('SIGINT', () => void shutdown('SIGINT'));
 await admin.listen({ host: config.host, port: config.adminPort });
 await sync.listen({ host: config.host, port: config.syncPort });
 admin.log.info(`Data in ${config.dataDir}`);
+// Connects to the target database, and keeps retrying while it is not usable.
+await target.start();
 if (!config.webDist) admin.log.info('No web build found: the admin port serves the API only (use the Vite dev server)');

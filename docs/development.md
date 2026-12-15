@@ -12,6 +12,19 @@ npm run typecheck
 npm run build        # production bundle in apps/server/dist (server + admin UI in dist/public)
 ```
 
+## A target database for development
+
+```sh
+npm run sample-db                                       # apps/server/data/sample.db
+cp apps/server/.env.dev.example apps/server/.env.dev    # DB_TYPE=sqlite, DB_FILE=./data/sample.db
+```
+
+`npm run dev` reads `apps/server/.env.dev` if it exists (the Docker `.env` is not read in development).
+The sample (`samples/sample.sql`) is a small field-service database: regions, technicians,
+customers, products, work orders and their lines. It covers integer, text and UUID keys, a
+composite key, foreign keys, defaults, a generated column and a table without a primary key; the
+dialect tests use it too.
+
 Try the production bundle without Docker: `npm run build`, then `node apps/server/dist/index.js`
 (admin UI and API on :3000, sync API on :3001, data in `./data`).
 

@@ -12,6 +12,9 @@ import { purgeExpiredSessions } from './auth/sessions';
 import { installErrorHandler } from './lib/errors';
 import authPlugin from './plugins/auth';
 import { authRoutes } from './routes/auth';
+import { databaseRoutes } from './routes/database';
+import type { TargetDb } from './target/target-db';
+import { childLogger, type Logger } from './logger';
 
 const CSP = [
   "default-src 'self'",
@@ -27,9 +30,9 @@ const CSP = [
 ].join('; ');
 
 /** The admin listener (ADMIN_PORT): the web UI and its JSON API under /api. Devices never use it. */
-export async function buildAdminApp(config: AppConfig, db: Db) {
+export async function buildAdminApp(config: AppConfig, db: Db, target: TargetDb, log: Logger) {
   const app = Fastify({
-    logger: config.logLevel === 'silent' ? false : { level: config.logLevel, msgPrefix: '[admin] ' },
+    loggerInstance: childLogger(log, 'admin'),
     trustProxy: config.trustProxy,
     bodyLimit: 5 * 1024 * 1024,
   });
@@ -52,6 +55,7 @@ export async function buildAdminApp(config: AppConfig, db: Db) {
     return { ok: true, app: APP_ID };
   });
   await app.register(authRoutes, { db, config });
+  await app.register(databaseRoutes, { target });
 
   const webDist = config.webDist;
   if (webDist && fs.existsSync(path.join(webDist, 'index.html'))) {

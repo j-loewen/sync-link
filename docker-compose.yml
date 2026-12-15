@@ -12,6 +12,9 @@ services:
     volumes:
       - /etc/localtime:/etc/localtime:ro
       - ./data:/data
+      # The target database. For SQLite: the folder with the database file, shared with the
+      # other applications that use it (on a local disk of this host, not a network share).
+      #- /srv/business-db:/target
     # All settings are in .env next to this file (start from .env.example).
     env_file:
       - .env

@@ -27,5 +27,6 @@ Open `http://<host>:8090` for the admin UI; devices sync against `http://<host>:
 
 - [docs/administration.md](docs/administration.md) — first start, admin account
 - [docs/configuration.md](docs/configuration.md) — all settings
+- [docs/databases.md](docs/databases.md) — connecting the database to synchronize
 - [docs/development.md](docs/development.md) — working on the code
 - [docs/protocol.md](docs/protocol.md) — the device protocol, for client library authors

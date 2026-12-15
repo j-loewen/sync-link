@@ -3,14 +3,16 @@ import { APP_ID, PROTOCOL_VERSION, type SyncHealth } from '@sync-link/protocol';
 import type { AppConfig } from './config';
 import type { Db } from './db';
 import { installErrorHandler } from './lib/errors';
+import type { TargetDb } from './target/target-db';
+import { childLogger, type Logger } from './logger';
 
 /**
  * The sync listener (SYNC_PORT): the device protocol under /sync (see docs/protocol.md).
  * JSON only, no web UI and no cookies: devices authenticate with their device token.
  */
-export async function buildSyncApp(config: AppConfig, _db: Db) {
+export async function buildSyncApp(config: AppConfig, _db: Db, _target: TargetDb, log: Logger) {
   const app = Fastify({
-    logger: config.logLevel === 'silent' ? false : { level: config.logLevel, msgPrefix: '[sync] ' },
+    loggerInstance: childLogger(log, 'sync'),
     trustProxy: config.trustProxy,
     // Push batches can be large; the client splits bigger outboxes into several batches.
     bodyLimit: 20 * 1024 * 1024,

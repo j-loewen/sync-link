@@ -28,12 +28,21 @@ function usedKeys(): Set<string> {
   return keys;
 }
 
+/** i18next plural forms: t('x', { count }) uses x_one, x_other, ... */
+const PLURAL = /_(zero|one|two|few|many|other)$/;
+
 describe('web texts (locales/en.json)', () => {
-  const defined = new Set(flatten(en));
+  const defined = new Set(flatten(en).map((k) => k.replace(PLURAL, '')));
   const used = usedKeys();
 
   it('has every key the web app uses', () => {
     expect([...used].filter((k) => !defined.has(k))).toEqual([]);
+  });
+
+  it('has the "other" form of every plural', () => {
+    const keys = flatten(en);
+    const plurals = new Set(keys.filter((k) => PLURAL.test(k)).map((k) => k.replace(PLURAL, '')));
+    expect([...plurals].filter((k) => !keys.includes(`${k}_other`))).toEqual([]);
   });
 
   it('has no unused keys (errors.* are looked up by the server error code)', () => {

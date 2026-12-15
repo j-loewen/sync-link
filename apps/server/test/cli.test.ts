@@ -6,6 +6,8 @@ import { runCli } from '../src/cli';
 import { loadConfig } from '../src/config';
 import { openConfigDb } from '../src/db';
 import { buildAdminApp } from '../src/admin-app';
+import { createLogger } from '../src/logger';
+import { TargetDb } from '../src/target/target-db';
 import { client } from './helpers';
 
 const dirs: string[] = [];
@@ -29,7 +31,7 @@ describe('cli', () => {
   it('resets the admin password and signs out its sessions', async () => {
     const config = fileConfig();
     let db = openConfigDb(config.configDbPath);
-    let admin = await buildAdminApp(config, db);
+    let admin = await buildAdminApp(config, db, new TargetDb(undefined, createLogger(config)), createLogger(config));
     const browser = client(admin);
     await browser.setup('admin', 'old-password');
     await admin.close();
@@ -41,7 +43,7 @@ describe('cli', () => {
     expect(password).toBeTruthy();
 
     db = openConfigDb(config.configDbPath);
-    admin = await buildAdminApp(config, db);
+    admin = await buildAdminApp(config, db, new TargetDb(undefined, createLogger(config)), createLogger(config));
     const oldSession = await admin.inject({ method: 'GET', url: '/api/auth/me', headers: { cookie: browser.cookie() } });
     expect(oldSession.statusCode).toBe(401);
     expect((await client(admin).login('admin', 'old-password')).statusCode).toBe(401);

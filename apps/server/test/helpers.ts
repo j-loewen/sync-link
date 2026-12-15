@@ -7,21 +7,27 @@ import { buildAdminApp } from '../src/admin-app';
 import { SESSION_COOKIE } from '../src/auth/sessions';
 import { loadConfig } from '../src/config';
 import { openConfigDb } from '../src/db';
+import { createLogger } from '../src/logger';
 import { buildSyncApp } from '../src/sync-app';
+import { TargetDb } from '../src/target/target-db';
 
 /** Both apps on one in-memory config DB; use app.inject() on them. */
 export async function makeApps(env: Record<string, string> = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sync-link-test-'));
   const config = loadConfig({ CONFIG_DB_PATH: ':memory:', DATA_DIR: dataDir, LOG_LEVEL: 'silent', ...env });
   const db = openConfigDb(config.configDbPath);
-  const admin = await buildAdminApp(config, db);
-  const sync = await buildSyncApp(config, db);
+  const log = createLogger(config);
+  const target = new TargetDb(config.targetDb, log);
+  await target.check();
+  const admin = await buildAdminApp(config, db, target, log);
+  const sync = await buildSyncApp(config, db, target, log);
   const close = async () => {
     await Promise.all([admin.close(), sync.close()]);
+    await target.close();
     db.$client.close();
     fs.rmSync(dataDir, { recursive: true, force: true });
   };
-  return { admin, sync, db, config, close };
+  return { admin, sync, db, config, target, close };
 }
 
 /** A browser-like client of the admin port: keeps its session cookie and sends the CSRF header. */

@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "tsx watch --clear-screen=false src/index.ts",
+    "dev": "tsx watch --clear-screen=false --env-file-if-exists=.env.dev src/index.ts",
     "build": "node build.mjs",
     "start": "node dist/index.js",
     "db:generate": "drizzle-kit generate",
@@ -20,9 +20,11 @@
     "drizzle-orm": "^0.45.4",
     "fastify": "^5.12.8",
     "fastify-plugin": "^6.0.1",
+    "pino": "^10.4.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@sync-link/dialects": "^0.1.0",
     "@sync-link/protocol": "^0.1.0",
     "@types/node": "^26.6.6",
     "drizzle-kit": "^0.31.11",

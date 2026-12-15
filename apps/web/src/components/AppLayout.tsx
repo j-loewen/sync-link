@@ -1,6 +1,6 @@
 import { AppShell, Burger, Center, Group, Loader, Menu, NavLink, UnstyledButton, Text } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import { IconChevronDown, IconKey, IconLayoutDashboard, IconLogout, IconUserShield } from '@tabler/icons-react';
+import { IconChevronDown, IconDatabase, IconKey, IconLayoutDashboard, IconLogout, IconUserShield } from '@tabler/icons-react';
 import { Link, Navigate, Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { useLogout, useMe } from '../auth';
@@ -9,7 +9,10 @@ import { Logo } from './Logo';
 import { ThemeToggle } from './ThemeToggle';
 
 /** Sections of the admin UI; each milestone adds its own (database, users, devices, profiles, ...). */
-const NAV = [{ to: '/', labelKey: 'nav.dashboard', icon: IconLayoutDashboard }] as const;
+const NAV = [
+  { to: '/', labelKey: 'nav.dashboard', icon: IconLayoutDashboard },
+  { to: '/database', labelKey: 'nav.database', icon: IconDatabase },
+] as const;
 
 /** Frame of every page that needs a signed-in admin; sends everyone else to sign in. */
 export function AppLayout() {

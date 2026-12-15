@@ -1,4 +1,12 @@
 import path from 'node:path';
+import { DB_TYPES } from '@sync-link/protocol';
+import type { DialectSettings } from '@sync-link/dialects';
+
+/**
+ * The target database (DB_* variables). `invalid` holds a readable configuration error: the
+ * server still starts, and the web UI shows the error, instead of a restart loop.
+ */
+export type TargetDbConfig = DialectSettings | { invalid: string };
 
 /** All settings come from environment variables; .env.example and docs/configuration.md list them. */
 export interface AppConfig {
@@ -17,6 +25,8 @@ export interface AppConfig {
   sessionDays: number;
   /** Secure flag of the admin session cookie (COOKIE_SECURE); set it when the admin UI is served over https. */
   cookieSecure: boolean;
+  /** Undefined when DB_TYPE is not set. */
+  targetDb: TargetDbConfig | undefined;
   /** Built admin SPA to serve; undefined = API only (dev uses the Vite dev server). */
   webDist: string | undefined;
   logLevel: string;
@@ -40,6 +50,20 @@ function port(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
   return n;
 }
 
+function targetDb(env: NodeJS.ProcessEnv): TargetDbConfig | undefined {
+  const type = env.DB_TYPE?.trim().toLowerCase();
+  if (!type) return undefined;
+  switch (type) {
+    case 'sqlite': {
+      const file = env.DB_FILE?.trim();
+      if (!file) return { invalid: 'DB_TYPE is sqlite, but DB_FILE (the path of the database file) is not set.' };
+      return { type, file: path.resolve(file) };
+    }
+    default:
+      return { invalid: `DB_TYPE "${type}" is not supported (yet). Supported: ${DB_TYPES.join(', ')}.` };
+  }
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const dataDir = path.resolve(env.DATA_DIR ?? './data');
   const adminPort = port(env, 'ADMIN_PORT', 3000);
@@ -55,6 +79,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     trustProxy: bool(env.TRUST_PROXY, false),
     sessionDays: Math.max(1, int(env.SESSION_DAYS, 7)),
     cookieSecure: bool(env.COOKIE_SECURE, false),
+    targetDb: targetDb(env),
     webDist: env.WEB_DIST,
     logLevel: env.LOG_LEVEL ?? 'info',
   };

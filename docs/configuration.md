@@ -29,5 +29,14 @@ root, gives `/data` to `PUID:PGID` and only then starts the server as that user.
 
 ## Target database
 
-The database whose data is synchronized. Coming in milestone 3 (SQLite first):
-`DB_TYPE`, `DB_FILE`, later `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` / `DB_URL`, `DB_META_SCHEMA`.
+The database whose data is synchronized; see [databases.md](databases.md) for each type. Without
+`DB_TYPE` the server runs, and the web UI says that no database is configured. A wrong setting or an
+unreachable database does not stop the server either: the *Database* page shows the problem, and the
+server retries every 30 seconds.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DB_TYPE` | — | `sqlite`. More types follow (PostgreSQL, MySQL/MariaDB, SQL Server, Oracle). |
+| `DB_FILE` | — | SQLite: path of the database file **inside the container**, e.g. `/target/business.db`. |
+
+Later types add `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` / `DB_URL` and `DB_META_SCHEMA`.

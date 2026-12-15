@@ -16,6 +16,7 @@ npm test                          # server tests (vitest, in-memory config DB)
 npm run typecheck                 # all workspaces; run before calling work done
 npm run build                     # web + server bundle (apps/server/dist)
 npm run db:generate -w @sync-link/server -- --name <what-changed>
+npm run sample-db                 # creates apps/server/data/sample.db (samples/sample.sql)
 ```
 
 ## Layout
@@ -26,7 +27,11 @@ apps/server/src/   index.ts (starts both listeners, or runs a cli.ts command), a
                    db/ (config DB), auth/ (passwords, sessions), plugins/, routes/, services/
 apps/server/test/  vitest; helpers.ts has makeApps() and a browser-like client()
 apps/web/src/      admin SPA: pages/, api.ts, router.tsx, i18n.ts, locales/en.json
-packages/protocol/ zod schemas + types of the device protocol and admin API (TS source, no build)
+packages/protocol/ zod schemas + types of the device protocol and admin API (TS source, no build);
+                   logical-types.ts = the database-neutral column types
+packages/dialects/ one adapter per target database type behind the `Dialect` interface (types.ts);
+                   sqlite/ so far. Tests run against samples/sample.sql
+samples/           sample.sql: sample business database (`npm run sample-db` creates it)
 ```
 
 ## Rules
@@ -42,6 +47,11 @@ packages/protocol/ zod schemas + types of the device protocol and admin API (TS 
   new servers. Bump `PROTOCOL_VERSION` only for additions a client must know about.
 - **Target-DB env vars have no prefix:** `DB_TYPE`, `DB_HOST`, `DB_FILE`, ... New env vars go in
   `config.ts`, `.env.example` and `docs/configuration.md`.
+- **The target database belongs to other applications.** Adapters never change its settings
+  (journal mode, ...), never create it, and only create or alter sync-link's own `_sl_*` objects.
+  All vendor-specific SQL lives in `packages/dialects`; the server talks to the `Dialect` interface.
+- **A broken target database never stops the server**: `TargetDb` (`apps/server/src/target/`) keeps
+  the error as status, the web UI shows it, and it retries.
 - **Filter variables (`{{user.x}}`) are always bound as parameters**, never concatenated into SQL.
 - **Don't add dependencies that need install scripts or a native build** (`.npmrc` and the Dockerfile
   disable them). `better-sqlite3` is an alias of `better-sqlite3-multiple-ciphers` for its prebuilt binaries.

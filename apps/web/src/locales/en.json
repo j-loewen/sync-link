@@ -10,7 +10,8 @@
     "lightMode": "Light mode"
   },
   "nav": {
-    "dashboard": "Dashboard"
+    "dashboard": "Dashboard",
+    "database": "Database"
   },
   "auth": {
     "signIn": "Sign in",
@@ -38,7 +39,7 @@
     "online": "Online",
     "offline": "Not reachable",
     "nextSteps": "Coming next",
-    "stepDatabase": "Connect the database to synchronize",
+    "stepDatabase": "Connect the database to synchronize (Database page)",
     "stepUsers": "Add sync users and their devices",
     "stepProfiles": "Design what each user's devices receive"
   },
@@ -49,5 +50,45 @@
     "wrong_password": "The current password is wrong.",
     "already_set_up": "The server is already set up. Please sign in.",
     "rate_limited": "Too many attempts. Please wait a minute and try again."
+  },
+  "database": {
+    "connection": "Connection",
+    "state": {
+      "connected": "Connected",
+      "error": "Error",
+      "notConfigured": "Not configured"
+    },
+    "types": {
+      "sqlite": "SQLite"
+    },
+    "notConfiguredHint": "No database is configured. Set DB_TYPE and its connection settings (for SQLite: DB_FILE) in .env and restart the container.",
+    "type": "Type",
+    "target": "Database",
+    "version": "Version",
+    "checkedAt": "Checked",
+    "check": "Check connection",
+    "schema": "Tables",
+    "tableCount_one": "{{count}} table, {{syncable}} with a primary key",
+    "tableCount_other": "{{count}} tables, {{syncable}} with a primary key",
+    "noTables": "The database has no tables.",
+    "searchTables": "Search tables",
+    "noPrimaryKey": "No primary key",
+    "noPrimaryKeyHint": "This table has no primary key. Rows cannot be identified reliably, so it cannot be synchronized.",
+    "unsupportedHint_one": "{{count}} column has a type that cannot be synchronized.",
+    "unsupportedHint_other": "{{count}} columns have a type that cannot be synchronized.",
+    "column": "Column",
+    "nativeType": "Database type",
+    "syncType": "Sync type",
+    "nullable": "Nullable",
+    "default": "Default",
+    "yes": "yes",
+    "no": "no",
+    "primaryKey": "Primary key",
+    "references": "References {{target}}",
+    "autoIncrement": "auto",
+    "generated": "generated",
+    "unsupported": "unsupported",
+    "foreignKeys": "Foreign keys",
+    "uniqueKeys": "Unique keys"
   }
 }

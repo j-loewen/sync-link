@@ -4,4 +4,6 @@
  * meet new servers and the other way round. docs/protocol.md describes it language-neutrally.
  */
 export * from './admin-auth';
+export * from './admin-database';
 export * from './health';
+export * from './logical-types';

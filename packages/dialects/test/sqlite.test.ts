@@ -1,0 +1,116 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import Database from 'better-sqlite3';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createDialect, DialectError, type Dialect } from '../src';
+
+const SAMPLE = fs.readFileSync(path.resolve(__dirname, '../../../samples/sample.sql'), 'utf8');
+
+let dir: string;
+let dialect: Dialect | undefined;
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sync-link-sqlite-'));
+});
+afterEach(async () => {
+  await dialect?.close();
+  dialect = undefined;
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+function sampleDb(extraSql = ''): string {
+  const file = path.join(dir, 'sample.db');
+  const db = new Database(file);
+  db.exec(SAMPLE + extraSql);
+  db.close();
+  return file;
+}
+
+async function open(file: string) {
+  dialect = createDialect({ type: 'sqlite', file });
+  await dialect.connect();
+  return dialect;
+}
+
+describe('sqlite: connecting', () => {
+  it('reports the version', async () => {
+    const d = await open(sampleDb());
+    expect((await d.ping()).version).toMatch(/^SQLite 3\.\d+/);
+  });
+
+  it('never creates a missing database file', async () => {
+    const file = path.join(dir, 'missing.db');
+    dialect = createDialect({ type: 'sqlite', file });
+    await expect(dialect.connect()).rejects.toMatchObject({ code: 'db_not_found' });
+    expect(fs.existsSync(file)).toBe(false);
+  });
+
+  it('explains a file that is not a database', async () => {
+    const file = path.join(dir, 'notes.txt');
+    fs.writeFileSync(file, 'this is not a database, just some text that is long enough to have a header'.repeat(10));
+    dialect = createDialect({ type: 'sqlite', file });
+    const err = await dialect.connect().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(DialectError);
+    expect(err).toMatchObject({ code: 'db_invalid' });
+  });
+
+  it('leaves the journal mode alone (it belongs to the database owner)', async () => {
+    const file = sampleDb();
+    const d = await open(file);
+    await d.introspect();
+    await d.close();
+    const db = new Database(file);
+    expect(db.pragma('journal_mode', { simple: true })).toBe('delete');
+    db.close();
+  });
+});
+
+describe('sqlite: introspection', () => {
+  it('lists the tables, without sqlite_ and _sl_ tables', async () => {
+    const d = await open(sampleDb('CREATE TABLE _sl_version (v INTEGER); CREATE TABLE t_autoinc (id INTEGER PRIMARY KEY AUTOINCREMENT);'));
+    const names = (await d.introspect()).tables.map((t) => t.name);
+    expect(names).toEqual(['audit_log', 'customers', 'products', 'regions', 't_autoinc', 'technicians', 'work_order_lines', 'work_orders']);
+  });
+
+  it('describes columns, keys and types', async () => {
+    const { tables } = await (await open(sampleDb())).introspect();
+    const table = (name: string) => tables.find((t) => t.name === name)!;
+
+    const customers = table('customers');
+    expect(customers.primaryKey).toEqual(['id']);
+    expect(customers.columns.map((c) => [c.name, c.type?.kind, c.nullable, c.autoIncrement])).toEqual([
+      ['id', 'int64', false, true],
+      ['name', 'string', false, false],
+      ['region_id', 'int32', false, false],
+      ['email', 'text', true, false],
+      ['phone', 'string', true, false],
+      ['created_at', 'datetime', false, false],
+    ]);
+    expect(customers.columns.find((c) => c.name === 'created_at')?.default).toBe('CURRENT_TIMESTAMP');
+    expect(customers.foreignKeys).toEqual([{ columns: ['region_id'], refSchema: null, refTable: 'regions', refColumns: ['id'] }]);
+
+    const products = table('products');
+    expect(products.columns.find((c) => c.name === 'price')?.type).toEqual({ kind: 'decimal', precision: 10, scale: 2 });
+    expect(products.columns.find((c) => c.name === 'sku')).toMatchObject({ type: { kind: 'string', maxLength: 20 }, autoIncrement: false });
+
+    const lines = table('work_order_lines');
+    expect(lines.primaryKey).toEqual(['work_order_id', 'line_no']);
+    expect(lines.columns.find((c) => c.name === 'line_total')?.generated).toBe(true);
+    // "REFERENCES products" without columns means the parent's primary key.
+    expect(lines.foreignKeys).toContainEqual({ columns: ['sku'], refSchema: null, refTable: 'products', refColumns: ['sku'] });
+
+    expect(table('work_orders').columns[0]).toMatchObject({ name: 'id', type: { kind: 'guid' }, autoIncrement: false });
+    expect(table('technicians').uniqueKeys).toEqual([['login']]);
+    expect(table('audit_log').primaryKey).toEqual([]);
+  });
+
+  it('marks columns without a declared type as unsupported', async () => {
+    const { tables } = await (await open(sampleDb('CREATE TABLE anything (id INTEGER PRIMARY KEY, value);'))).introspect();
+    expect(tables.find((t) => t.name === 'anything')?.columns[1]).toMatchObject({ name: 'value', nativeType: '', type: null });
+  });
+
+  it('does not treat the key of a WITHOUT ROWID table as auto-increment', async () => {
+    const { tables } = await (await open(sampleDb('CREATE TABLE kv (id INTEGER PRIMARY KEY, v TEXT) WITHOUT ROWID;'))).introspect();
+    expect(tables.find((t) => t.name === 'kv')?.columns[0]?.autoIncrement).toBe(false);
+  });
+});
