@@ -1,4 +1,4 @@
-import type { DbSchema, DbType } from '@sync-link/protocol';
+import type { DbSchema, DbType, TrackingInfo } from '@sync-link/protocol';
 
 /** Connection settings of the target database, from DB_* environment variables. */
 export type DialectSettings = { type: 'sqlite'; file: string };
@@ -6,7 +6,10 @@ export type DialectSettings = { type: 'sqlite'; file: string };
 /** A problem with the target database that the admin can fix; `message` says how. */
 export class DialectError extends Error {
   constructor(
-    /** db_not_found, db_access, db_invalid, db_unavailable; filter_invalid (the admin's filter SQL) */
+    /**
+     * The database's: db_not_found, db_access, db_invalid, db_unavailable.
+     * The request's: filter_invalid (the admin's filter SQL), table_missing, no_primary_key.
+     */
     readonly code: string,
     message: string,
     options?: { cause?: unknown },
@@ -78,6 +81,19 @@ export interface Dialect {
   checkFilter(table: TableRef, filter: SqlFilter): Promise<string | null>;
   /** The first rows of a table that match a filter, and counts. Throws DialectError filter_invalid for a bad filter. */
   previewRows(query: PreviewQuery): Promise<PreviewRows>;
+
+  /** sync-link's change tracking objects and their state. Never changes anything. */
+  trackingStatus(): Promise<TrackingInfo>;
+  /**
+   * Tracks a table's changes: creates the base objects if needed, then the table's tracking
+   * table and triggers. On a tracked table it reinstalls them (repair); changes recorded before
+   * are dropped and the table's `sinceVersion` moves on.
+   */
+  installTracking(table: TableRef): Promise<void>;
+  /** Removes a table's triggers and tracking table. */
+  uninstallTracking(table: TableRef): Promise<void>;
+  /** Removes every sync-link object (`_sl_*`) from the database. */
+  removeTracking(): Promise<void>;
   close(): Promise<void>;
 }
 

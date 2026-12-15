@@ -135,13 +135,16 @@ last_seen, blocked) · profiles (draft JSON) · profile_versions (immutable publ
      against the target database, user assignment.
    - 5b ✅ filter preview (rows a user would get, filter SQL checked by the dialect), publish → versions →
      diff ops (unit tests with fixtures).
-6. **Change tracking (SQLite):** `_sl_` objects and triggers, install and uninstall from the UI, origin tagging.
+6. ✅ **Change tracking (SQLite):** `_sl_` objects and triggers, install and uninstall from the UI, origin tagging.
 7. **Protocol v1, pull side:** login, handshake with schema delta, snapshot paging, incremental pull, filter-exit
-   deletes. Tests use a scripted fake device.
+   deletes. Tests use a scripted fake device. A table is loaded again when its tracking was repaired after the
+   device's cursor (`sinceVersion`), when the installation id changed, or when the counter is below the cursor
+   (database restored from a backup).
 8. **Push and conflicts:** outbox batches, idempotency, 3-way merge, the policies, the manual conflict queue in the UI,
    identity-PK mapping, enforcement of directions and column modes.
 9. **Live notifications:** WebSocket, change poller, reconnect behaviour.
-10. **External user source and monitoring:** users from a DB query, sync log, device status, error views.
+10. **External user source and monitoring:** users from a DB query, sync log, device status, error views,
+    pruning old "deleted" rows of the tracking tables once every device has seen them.
     → After this, the server is complete on SQLite. Deploy it on the Linux Docker host.
 11. **PostgreSQL dialect:** the full test suite runs against PG in `docker-compose.dev-dbs.yml` on the Linux host.
 12. **MySQL + MariaDB dialect** (one adapter, version quirks handled inside it).

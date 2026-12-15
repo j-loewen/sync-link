@@ -117,6 +117,7 @@ describe('profile validation', () => {
   it('checks against the database and the user variables', async () => {
     const { browser } = await signedIn();
     await browser.put('/api/variables', [{ name: 'region_id', type: 'number' }]);
+    await browser.post('/api/tracking/install', { tables: [{ name: 'customers' }, { name: 'regions' }] });
     const ok = (await browser.post('/api/profiles/validate', { tables: [customers, regions] })).json() as ProfileValidation;
     // customers.id is INTEGER PRIMARY KEY: the database assigns it, which is only worth a warning.
     expect(ok).toEqual({ issues: [expect.objectContaining({ severity: 'warning', code: 'server_assigned_key', table: 'customers' })], databaseChecked: true });
@@ -167,6 +168,24 @@ describe('profile assignment', () => {
     const anna = (await browser.post('/api/users', { username: 'anna', password: 'password123', profileId: profile.id })).json() as SyncUserDto;
     await browser.delete(`/api/profiles/${profile.id}`);
     expect(((await browser.get(`/api/users/${anna.id}`)).json() as SyncUserDto).profileId).toBeNull();
+  });
+});
+
+describe('change tracking warnings', () => {
+  it('warn about tables whose changes are not tracked, or need a repair', async () => {
+    const { browser, config } = await signedIn();
+    await browser.put('/api/variables', [{ name: 'region_id', type: 'number' }]);
+    const warnings = async () =>
+      ((await browser.post('/api/profiles/validate', { tables: [customers, regions] })).json() as ProfileValidation).issues
+        .filter((i) => i.code === 'not_tracked' || i.code === 'tracking_broken')
+        .map((i) => `${i.code}:${i.table}`);
+    expect(await warnings()).toEqual(['not_tracked:customers', 'not_tracked:regions']);
+    await browser.post('/api/tracking/install', { tables: [{ name: 'customers' }, { name: 'regions' }] });
+    expect(await warnings()).toEqual([]);
+    const target = new Database(config.targetDb && 'file' in config.targetDb ? config.targetDb.file : '');
+    target.exec('DROP TRIGGER _sl_del_regions');
+    target.close();
+    expect(await warnings()).toEqual(['tracking_broken:regions']);
   });
 });
 

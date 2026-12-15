@@ -34,7 +34,7 @@ packages/core/     pure sync logic shared by server and TS clients: column modes
                    filter parsing, profile validation, publishing (buildPublishedSchema), schema diff/apply
                    (later: merge)
 packages/dialects/ one adapter per target database type behind the `Dialect` interface (types.ts);
-                   sqlite/ so far. Tests run against samples/sample.sql
+                   sqlite/ so far (tracking.ts = change tracking). Tests run against samples/sample.sql
 samples/           sample.sql: sample business database (`npm run sample-db` creates it)
 ```
 
@@ -60,6 +60,10 @@ samples/           sample.sql: sample business database (`npm run sample-db` cre
   All vendor-specific SQL lives in `packages/dialects`; the server talks to the `Dialect` interface.
 - **A broken target database never stops the server**: `TargetDb` (`apps/server/src/target/`) keeps
   the error as status, the web UI shows it, and it retries.
+- **Triggers must never make another application's write fail.** No conflict clauses in trigger
+  bodies (an outer `INSERT OR IGNORE` would apply to them), no dependency on connection state of
+  sync-link; origin goes through `_sl_state` inside sync-link's own transaction (`withOrigin`).
+  `packages/dialects/test/tracking.test.ts` checks it; keep those tests passing for every dialect.
 - **Filter variables (`{{user.x}}`) are always bound as parameters**, never concatenated into SQL:
   core's `parseFilter` splits a filter into SQL pieces + variables; dialects join them with placeholders.
 - **Published profile versions are immutable.** Devices move between versions by `diffSchemas` ops;

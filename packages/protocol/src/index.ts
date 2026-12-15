@@ -5,6 +5,7 @@
  */
 export * from './admin-auth';
 export * from './admin-database';
+export * from './admin-tracking';
 export * from './admin-users';
 export * from './health';
 export * from './logical-types';

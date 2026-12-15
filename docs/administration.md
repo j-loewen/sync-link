@@ -95,6 +95,22 @@ draft differs from it. **⋯ → Version history** lists the versions with what 
 **Restore as draft** makes an old version the draft again, to publish it as a new version.
 Versions are never changed or deleted, except with their profile.
 
+## Change tracking
+
+Devices only get changes that sync-link noticed. **Change tracking** lists every table of the
+database with its state and the profiles that use it; tables of profiles must be **tracked**
+(the profile editor warns about those that are not). **Track** installs triggers and a tracking
+table for it (see [databases.md](databases.md)); **Track n tables of profiles** does it for all
+tables of profiles that need it.
+
+- **Triggers missing** or **Key changed**: something changed the table (for example a migration of
+  another application). Changes are not all noticed: **Repair** it. Devices then load the table again.
+- **Table gone**: the table was dropped. **Stop tracking** removes its tracking table.
+- **Stop tracking** removes the table's triggers and tracking table; for a table of a profile it asks
+  first. **⋯ → Remove from the database** removes every `_sl_*` object.
+- The **change counter** counts every recorded change. The **installation** id changes when the
+  objects are removed and installed again; devices then load everything again.
+
 ## Devices
 
 A device appears once it signs in with a user's credentials; every app installation is a device

@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 // "better-sqlite3" is an alias of better-sqlite3-multiple-ciphers: prebuilt binaries, no install script.
 import Database from 'better-sqlite3';
-import type { DbColumn, DbForeignKey, DbSchema, DbTable } from '@sync-link/protocol';
+import type { DbColumn, DbForeignKey, DbSchema, DbTable, TrackingInfo } from '@sync-link/protocol';
 import { DialectError, META_PREFIX, type Dialect, type FilterParam, type PreviewQuery, type PreviewRows, type SqlFilter, type TableRef } from '../types';
+import * as tracking from './tracking';
 import { sqliteLogicalType } from './types';
 
 interface TableListRow {
@@ -155,6 +156,42 @@ export class SqliteDialect implements Dialect {
       const total = filter ? (db.prepare(`SELECT count(*) FROM ${from}`).pluck().get() as number) : matching;
       return { rows, matching, total };
     });
+  }
+
+  async trackingStatus(): Promise<TrackingInfo> {
+    const db = await this.open();
+    return this.write(() => tracking.trackingStatus(db));
+  }
+
+  async installTracking(table: TableRef): Promise<void> {
+    const db = await this.open();
+    this.write(() => tracking.installTracking(db, table));
+  }
+
+  async uninstallTracking(table: TableRef): Promise<void> {
+    const db = await this.open();
+    this.write(() => tracking.uninstallTracking(db, table));
+  }
+
+  async removeTracking(): Promise<void> {
+    const db = await this.open();
+    this.write(() => tracking.removeTracking(db));
+  }
+
+  /** Runs `work` in one write transaction recorded as changes of this origin (a device id). */
+  async withOrigin<T>(origin: string, work: (db: Database.Database) => T): Promise<T> {
+    const db = await this.open();
+    return this.write(() => tracking.withOrigin(db, origin, () => work(db)));
+  }
+
+  /** Database errors as DialectError (busy, read-only file, ...); DialectErrors pass. */
+  private write<T>(fn: () => T): T {
+    try {
+      return fn();
+    } catch (err) {
+      if (err instanceof DialectError) throw err;
+      throw explain(err, this.target);
+    }
   }
 
   /**

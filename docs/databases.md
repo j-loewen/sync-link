@@ -2,7 +2,7 @@
 
 sync-link connects to one **target database**: the database whose data is synchronized to the
 devices. Other applications keep using it as before. sync-link never changes its settings and only
-adds its own objects, all named `_sl_*` (from milestone 6: change tracking).
+adds its own objects, all named `_sl_*` (change tracking, see below).
 
 The **Database** page of the web UI shows whether the connection works, and every table with its
 columns, keys and how each column type is synchronized ("sync type"). A table needs a **primary
@@ -72,3 +72,36 @@ them, then falls back to SQLite's own rules:
 | anything else | `decimal` (SQLite's "numeric" rule) |
 
 An `INTEGER PRIMARY KEY` column is SQLite's row id: the database assigns it ("auto" in the schema browser).
+
+### Change tracking in SQLite
+
+**Change tracking** (web UI) creates these objects; nothing else in the database is changed:
+
+| Object | What it is |
+|---|---|
+| `_sl_meta` | Installation id and the version of these objects |
+| `_sl_state` | One row: the change counter, and the origin of sync-link's own writes |
+| `_sl_tables` | The tracked tables |
+| `_sl_track_<table>` | One row per changed row of the table: its key, the counter value of its last change, deleted or not, origin, time |
+| `_sl_ins_<table>`, `_sl_upd_<table>`, `_sl_del_<table>` | AFTER INSERT / UPDATE / DELETE triggers of the table |
+
+- The triggers record the changes of **every** application. They make each write a little slower
+  (two small extra writes per changed row).
+- They are written so that they never make another application's write fail: they use no conflict
+  clause (an `INSERT OR IGNORE` of an application would apply to them too), and they record nothing
+  instead of failing if `_sl_state` is damaged.
+- sync-link's own writes carry the device they came from (in `_sl_state.origin`, set and cleared
+  inside sync-link's transaction), so a device is not sent its own changes back.
+- A deleted row stays in its tracking table as "deleted", so devices learn about the delete.
+
+Things to know:
+
+- **Migrations that rebuild a table** (create a new table, copy the rows, drop the old one, rename
+  the new one: the usual way to change a SQLite table) drop its triggers. Change tracking then shows
+  **Triggers missing**: **Repair** the table, and devices load it again.
+- `REPLACE` / `INSERT OR REPLACE` that removes *other* rows because of a UNIQUE constraint (not the
+  primary key) does not fire delete triggers in SQLite (unless the application enables
+  `recursive_triggers`): devices keep those rows until the table is loaded again.
+- Never drop `_sl_*` objects by hand while their triggers exist: the other applications' writes would
+  then fail. Use **Stop tracking** or **Remove from the database** in the web UI; they drop the triggers first.
+

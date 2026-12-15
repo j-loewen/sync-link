@@ -15,7 +15,8 @@
     "database": "Database",
     "users": "Users",
     "devices": "Devices",
-    "profiles": "Sync profiles"
+    "profiles": "Sync profiles",
+    "tracking": "Change tracking"
   },
   "auth": {
     "signIn": "Sign in",
@@ -66,7 +67,9 @@
     "table_missing": "This table does not exist in the database (any more).",
     "no_columns": "Select at least one column of the table.",
     "profile_invalid": "The profile has errors. Fix them before publishing.",
-    "version_not_found": "This version does not exist."
+    "version_not_found": "This version does not exist.",
+    "no_primary_key": "This table has no primary key, so its rows cannot be identified.",
+    "table_in_use": "Profiles use this table: their devices would no longer get its changes."
   },
   "database": {
     "connection": "Connection",
@@ -269,7 +272,9 @@
     "reference_not_synced": "{{column}} refers to {{target}}, which is not in the profile: devices cannot resolve the reference.",
     "variable_in_quotes": "{{name}} is inside quotes in the filter. Write it without quotes: its value is passed as a parameter.",
     "reserved_client_name": "\"{{name}}\": names on the device must not start with _sl_ (used by sync-link itself).",
-    "filter_invalid": "The database does not accept the filter: {{message}}"
+    "filter_invalid": "The database does not accept the filter: {{message}}",
+    "not_tracked": "Changes of {{table}} are not tracked yet, so devices cannot get them. Track the table under Change tracking.",
+    "tracking_broken": "Tracking the changes of {{table}} needs a repair (Change tracking)."
   },
   "publish": {
     "open": "Publish",
@@ -332,5 +337,42 @@
     "bytes_one": "{{count}} byte",
     "bytes_other": "{{count}} bytes",
     "null": "NULL"
+  },
+  "tracking": {
+    "intro": "sync-link notices every change of a tracked table, also those other applications make, with triggers and its own tables (named _sl_…) in the database. Tables that devices get must be tracked. Nothing else in the database is changed.",
+    "noDatabase": "The database cannot be used right now.",
+    "installed": "Installed",
+    "notInstalled": "Not installed",
+    "version": "Change counter: {{version}}",
+    "installationId": "Installation",
+    "more": "More",
+    "trackProfileTables_one": "Track {{count}} table of profiles",
+    "trackProfileTables_other": "Track {{count}} tables of profiles",
+    "removeAll": "Remove from the database",
+    "removeAllConfirm": "Remove all of sync-link's triggers and tables (_sl_…) from the database? Recorded changes are lost, and devices load every table again once tracking is installed again.",
+    "search": "Search tables",
+    "table": "Table",
+    "stateLabel": "Tracking",
+    "profiles": "Profiles",
+    "lastChange": "Last change",
+    "noChanges": "none yet",
+    "track": "Track",
+    "repair": "Repair",
+    "stop": "Stop tracking",
+    "stopConfirm": "Stop tracking {{table}}? The profiles {{profiles}} use it: their devices no longer get its changes.",
+    "noPrimaryKey": "No primary key",
+    "state": {
+      "ok": "Tracked",
+      "notTracked": "Not tracked",
+      "triggersMissing": "Triggers missing",
+      "keyChanged": "Key changed",
+      "tableMissing": "Table gone"
+    },
+    "hint": {
+      "triggersMissing": "One or more triggers are missing or were changed, for example because a migration rebuilt the table. Changes are not all noticed: repair it. Devices then load the table again.",
+      "keyChanged": "The table's primary key is not the tracked one any more. Repair it to track the new key; devices then load the table again.",
+      "tableMissing": "The table does not exist any more. Stop tracking it to remove its tracking table."
+    },
+    "allProfileTablesTracked": "All tables of profiles are tracked"
   }
 }

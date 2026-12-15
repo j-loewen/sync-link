@@ -6,6 +6,9 @@ import { childLogger, type Logger } from '../logger';
 
 /** Retry interval while the target database is not usable (it may come up after sync-link). */
 const RETRY_MS = 30_000;
+/** DialectError codes caused by the request (400), not by the database (503). */
+const REQUEST_CODES = new Set(['table_missing', 'no_primary_key']);
+
 /** How long the database structure is reused (the profile editor validates on every change). */
 const SCHEMA_TTL_MS = 30_000;
 
@@ -59,6 +62,7 @@ export class TargetDb {
     } catch (err) {
       if (!(err instanceof DialectError)) throw err;
       if (err.code === 'filter_invalid') throw new HttpError(400, 'filter_invalid', `The filter does not work: ${err.message}`);
+      if (REQUEST_CODES.has(err.code)) throw new HttpError(400, err.code, err.message);
       void this.check();
       throw new HttpError(503, 'db_unavailable', err.message);
     }

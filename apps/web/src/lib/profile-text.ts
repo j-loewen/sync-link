@@ -47,6 +47,10 @@ export function issueText(t: TFunction, issue: ProfileIssue): string {
       return t('profileIssues.reserved_client_name', p);
     case 'filter_invalid':
       return t('profileIssues.filter_invalid', p);
+    case 'not_tracked':
+      return t('profileIssues.not_tracked', p);
+    case 'tracking_broken':
+      return t('profileIssues.tracking_broken', p);
     default:
       return issue.message;
   }
