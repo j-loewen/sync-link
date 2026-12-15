@@ -7,6 +7,7 @@ import { devices, syncUsers, type SyncUserRow } from '../db/schema';
 import { hashPassword } from '../auth/password';
 import { conflict, notFound } from '../lib/errors';
 import { checkVariableValues } from './variables';
+import { assertProfileExists } from './profiles';
 
 const listQuery = (db: Db) =>
   db
@@ -24,6 +25,7 @@ function toDto({ user, deviceCount, lastSeenAt }: ListRow): SyncUserDto {
     displayName: user.displayName,
     enabled: user.enabled,
     variables: user.variables,
+    profileId: user.profileId,
     deviceCount,
     // max() over a timestamp column comes back as the raw number.
     lastSeenAt: lastSeenAt === null ? null : new Date(Number(lastSeenAt)).toISOString(),
@@ -51,10 +53,11 @@ export async function createSyncUser(db: Db, input: CreateSyncUserInput): Promis
   const data = createSyncUserSchema.parse(input);
   assertUsernameFree(db, data.username);
   const variables = checkVariableValues(db, data.variables);
+  if (data.profileId) assertProfileExists(db, data.profileId);
   const passwordHash = await hashPassword(data.password);
   const id = randomUUID();
   db.insert(syncUsers)
-    .values({ id, username: data.username, displayName: data.displayName, passwordHash, enabled: data.enabled, variables })
+    .values({ id, username: data.username, displayName: data.displayName, passwordHash, enabled: data.enabled, variables, profileId: data.profileId })
     .run();
   return getSyncUser(db, id);
 }
@@ -63,6 +66,7 @@ export async function updateSyncUser(db: Db, id: string, input: UpdateSyncUserIn
   getSyncUser(db, id);
   if (input.username !== undefined) assertUsernameFree(db, input.username, id);
   const variables = input.variables === undefined ? undefined : checkVariableValues(db, input.variables);
+  if (input.profileId) assertProfileExists(db, input.profileId);
   const passwordHash = input.password === undefined ? undefined : await hashPassword(input.password);
   db.update(syncUsers)
     .set({
@@ -70,6 +74,7 @@ export async function updateSyncUser(db: Db, id: string, input: UpdateSyncUserIn
       ...(input.displayName !== undefined && { displayName: input.displayName }),
       ...(input.enabled !== undefined && { enabled: input.enabled }),
       ...(variables !== undefined && { variables }),
+      ...(input.profileId !== undefined && { profileId: input.profileId }),
       ...(passwordHash !== undefined && { passwordHash }),
       updatedAt: new Date(),
     })

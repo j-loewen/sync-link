@@ -27,6 +27,7 @@ import { VARIABLE_TYPES, type VariableDefinition, type VariableValue } from '@sy
 import { errorMessage } from '../api';
 import { VariableInput } from '../components/VariableInput';
 import { timeAgo } from '../lib/format';
+import { useProfiles } from '../profiles';
 import { useCreateUser, useSaveVariables, useUsers, useVariables } from '../users';
 
 export function UsersPage() {
@@ -53,6 +54,8 @@ export function UsersPage() {
 function UserList() {
   const { t } = useTranslation();
   const users = useUsers();
+  const profiles = useProfiles();
+  const profileName = new Map((profiles.data ?? []).map((p) => [p.id, p.name]));
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
   return (
@@ -81,6 +84,7 @@ function UserList() {
                 <Table.Tr>
                   <Table.Th>{t('users.username')}</Table.Th>
                   <Table.Th>{t('users.displayName')}</Table.Th>
+                  <Table.Th>{t('users.profile')}</Table.Th>
                   <Table.Th>{t('users.devices')}</Table.Th>
                   <Table.Th>{t('users.lastSeen')}</Table.Th>
                   <Table.Th>{t('users.status')}</Table.Th>
@@ -96,6 +100,11 @@ function UserList() {
                     </Table.Td>
                     <Table.Td>
                       <Text size="sm">{u.displayName}</Text>
+                    </Table.Td>
+                    <Table.Td>
+                      <Text size="sm" c={u.profileId ? undefined : 'dimmed'}>
+                        {(u.profileId && profileName.get(u.profileId)) || t('users.noProfile')}
+                      </Text>
                     </Table.Td>
                     <Table.Td>
                       <Text size="sm">{u.deviceCount}</Text>

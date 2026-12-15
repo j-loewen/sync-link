@@ -8,4 +8,5 @@ export * from './admin-database';
 export * from './admin-users';
 export * from './health';
 export * from './logical-types';
+export * from './profile';
 export * from './sync-auth';

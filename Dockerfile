@@ -13,6 +13,7 @@ COPY package.json package-lock.json ./
 COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
 COPY packages/protocol/package.json packages/protocol/
+COPY packages/core/package.json packages/core/
 COPY packages/dialects/package.json packages/dialects/
 # No install scripts needed: native modules ship prebuilt binaries.
 RUN npm ci --ignore-scripts --no-audit --no-fund

@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Alert, Anchor, Button, Card, Group, Loader, PasswordInput, SimpleGrid, Stack, Switch, Text, TextInput, Title } from '@mantine/core';
+import { Alert, Anchor, Button, Card, Group, Loader, PasswordInput, Select, SimpleGrid, Stack, Switch, Text, TextInput, Title } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconArrowLeft } from '@tabler/icons-react';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -9,6 +9,7 @@ import { errorMessage } from '../api';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { DevicesTable } from '../components/DevicesTable';
 import { VariableInput } from '../components/VariableInput';
+import { useProfiles } from '../profiles';
 import { useDeleteUser, useDevices, useUpdateUser, useUser, useVariables } from '../users';
 
 export function UserPage({ userId }: { userId: string }) {
@@ -47,7 +48,9 @@ export function UserPage({ userId }: { userId: string }) {
 function ProfileCard({ user }: { user: SyncUserDto }) {
   const { t } = useTranslation();
   const variables = useVariables();
+  const profiles = useProfiles();
   const update = useUpdateUser(user.id);
+  const [profileId, setProfileId] = useState<string | null>(user.profileId);
   const [username, setUsername] = useState(user.username);
   const [displayName, setDisplayName] = useState(user.displayName);
   const [enabled, setEnabled] = useState(user.enabled);
@@ -58,7 +61,7 @@ function ProfileCard({ user }: { user: SyncUserDto }) {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     update.mutate(
-      { username, displayName, enabled, variables: values },
+      { username, displayName, enabled, variables: values, profileId },
       { onSuccess: () => notifications.show({ color: 'teal', message: t('users.saved') }) },
     );
   };
@@ -73,6 +76,16 @@ function ProfileCard({ user }: { user: SyncUserDto }) {
             <TextInput label={t('users.displayName')} maxLength={100} value={displayName} onChange={(e) => setDisplayName(e.currentTarget.value)} />
           </SimpleGrid>
           <Switch label={t('users.enabledLabel')} description={t('users.enabledHint')} checked={enabled} onChange={(e) => setEnabled(e.currentTarget.checked)} />
+          <Select
+            label={t('users.profile')}
+            description={t('users.profileHint')}
+            placeholder={t('users.noProfile')}
+            data={(profiles.data ?? []).map((p) => ({ value: p.id, label: p.name }))}
+            value={profileId}
+            onChange={setProfileId}
+            clearable
+            w={320}
+          />
           <Title order={5}>{t('users.variables')}</Title>
           {variables.data && variables.data.length > 0 ? (
             <SimpleGrid cols={{ base: 1, sm: 2 }}>

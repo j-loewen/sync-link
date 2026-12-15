@@ -41,6 +41,39 @@ never to the web UI. A disabled user's devices can neither sign in nor synchroni
 them, `{{user.id}}`, `{{user.username}}` and `{{user.displayName}}` are always available. A value
 can stay unset. Removing a variable, or changing its type, deletes the values that no longer fit.
 
+## Sync profiles
+
+A **sync profile** says what a user's devices get: which tables and columns, which rows, and which
+changes they may send back. Every user has at most one profile; set it on the user's page or in the
+profile's **Users** box. A user without a profile synchronizes nothing.
+
+For each table of a profile:
+
+- **Name on the device**: the table and column names in the device database (letters, digits and
+  underscore). They default to the names in the server database.
+- **Direction**: *Server → device* (devices only read), *Device → server* (devices only send, for
+  example captured readings) or *Both ways*.
+- **Columns** and their **mode**, which can narrow the table's direction for one column, never widen it:
+  - *As the table* follows the direction.
+  - *Read-only on the device*: the server sends it, devices may not change it (prices, a status set by
+    another application). Such a column can never conflict.
+  - *Device only sends*: the server never overwrites it on the device (a note typed on site).
+  - *Both ways*.
+- **Conflict policy**, for when a device and the server changed the same column of the same row:
+  *Server wins*, *Device wins*, *Last change wins* or *Decide manually*. A column can have a policy of
+  its own.
+- **Row filter**: an SQL condition without `WHERE`, for example `region_id = {{user.region_id}}`.
+  Variables are filled in per user and device and are always passed as parameters, never pasted into
+  the SQL. Empty means all rows.
+- **Values for rows inserted on a device**: for columns a device cannot set, a variable such as
+  `{{user.id}}` or a fixed value.
+
+The editor checks the profile against the server database while you edit it. **Errors** must be fixed
+before the profile can be published (milestone 5b): a table without a primary key, a missing column,
+an unknown variable, a required column that a device cannot fill, ... **Warnings** point at things that
+work but may not be meant, such as a key the database assigns or a reference to a table that is not
+in the profile.
+
 ## Devices
 
 A device appears once it signs in with a user's credentials; every app installation is a device

@@ -29,6 +29,8 @@ apps/server/test/  vitest; helpers.ts has makeApps() and a browser-like client()
 apps/web/src/      admin SPA: pages/, api.ts, router.tsx, i18n.ts, locales/en.json
 packages/protocol/ zod schemas + types of the device protocol and admin API (TS source, no build);
                    logical-types.ts = the database-neutral column types
+packages/core/     pure sync logic shared by server and TS clients: column modes, template variables,
+                   profile validation (later: merge, schema diff)
 packages/dialects/ one adapter per target database type behind the `Dialect` interface (types.ts);
                    sqlite/ so far. Tests run against samples/sample.sql
 samples/           sample.sql: sample business database (`npm run sample-db` creates it)

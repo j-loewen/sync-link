@@ -1,11 +1,13 @@
 import { createDialect, DialectError, type Dialect } from '@sync-link/dialects';
-import type { DatabaseStatus } from '@sync-link/protocol';
+import type { DatabaseStatus, DbSchema } from '@sync-link/protocol';
 import type { TargetDbConfig } from '../config';
 import { HttpError } from '../lib/errors';
 import { childLogger, type Logger } from '../logger';
 
 /** Retry interval while the target database is not usable (it may come up after sync-link). */
 const RETRY_MS = 30_000;
+/** How long the database structure is reused (the profile editor validates on every change). */
+const SCHEMA_TTL_MS = 30_000;
 
 /**
  * The connection to the target database. The server runs without it (not configured, or down)
@@ -15,6 +17,7 @@ export class TargetDb {
   private readonly dialect: Dialect | undefined;
   private current: DatabaseStatus;
   private retry: NodeJS.Timeout | undefined;
+  private cachedSchema: { schema: DbSchema; at: number } | undefined;
   private readonly log: Logger;
 
   constructor(config: TargetDbConfig | undefined, log: Logger) {
@@ -34,8 +37,29 @@ export class TargetDb {
     return this.current;
   }
 
+  /**
+   * The database structure, read at most every 30 s (`fresh` reads it now). Throws 503 when the
+   * database is not usable.
+   */
+  async schema({ fresh = false } = {}): Promise<DbSchema> {
+    if (!fresh && this.cachedSchema && Date.now() - this.cachedSchema.at < SCHEMA_TTL_MS) return this.cachedSchema.schema;
+    const dialect = await this.use();
+    try {
+      const schema = await dialect.introspect();
+      this.cachedSchema = { schema, at: Date.now() };
+      return schema;
+    } catch (err) {
+      if (err instanceof DialectError) {
+        void this.check();
+        throw new HttpError(503, 'db_unavailable', err.message);
+      }
+      throw err;
+    }
+  }
+
   /** Connects (if needed) and pings; the result is the new status. Never throws. */
   async check(): Promise<DatabaseStatus> {
+    this.cachedSchema = undefined;
     if (!this.dialect) return this.current;
     const before = this.current.state;
     try {

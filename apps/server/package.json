@@ -24,6 +24,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@sync-link/core": "^0.1.0",
     "@sync-link/dialects": "^0.1.0",
     "@sync-link/protocol": "^0.1.0",
     "@types/node": "^26.6.6",

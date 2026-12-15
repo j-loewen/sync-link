@@ -1,7 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { DialectError } from '@sync-link/dialects';
 import type { DatabaseStatus, DbSchema } from '@sync-link/protocol';
-import { HttpError } from '../lib/errors';
 import { requireAdmin } from '../plugins/auth';
 import type { TargetDb } from '../target/target-db';
 
@@ -18,17 +16,9 @@ export async function databaseRoutes(app: FastifyInstance, { target }: { target:
     return target.check();
   });
 
+  /** Always read fresh: the schema browser is where the admin looks after changing the database. */
   app.get('/api/database/schema', async (req): Promise<DbSchema> => {
     requireAdmin(req);
-    const dialect = await target.use();
-    try {
-      return await dialect.introspect();
-    } catch (err) {
-      if (err instanceof DialectError) {
-        void target.check();
-        throw new HttpError(503, 'db_unavailable', err.message);
-      }
-      throw err;
-    }
+    return target.schema({ fresh: true });
   });
 }

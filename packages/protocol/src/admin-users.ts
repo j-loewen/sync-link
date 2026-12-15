@@ -39,6 +39,7 @@ export const createSyncUserSchema = z.object({
   password: passwordSchema,
   enabled: z.boolean().default(true),
   variables: z.record(z.string(), variableValueSchema).default({}),
+  profileId: z.string().nullable().default(null),
 });
 export type CreateSyncUserInput = z.input<typeof createSyncUserSchema>;
 
@@ -49,6 +50,8 @@ export const updateSyncUserSchema = z.object({
   password: passwordSchema.optional(),
   enabled: z.boolean().optional(),
   variables: z.record(z.string(), variableValueSchema).optional(),
+  /** The user's sync profile; null = none. */
+  profileId: z.string().nullable().optional(),
 });
 export type UpdateSyncUserInput = z.infer<typeof updateSyncUserSchema>;
 
@@ -58,6 +61,7 @@ export interface SyncUserDto {
   displayName: string;
   enabled: boolean;
   variables: Record<string, VariableValue>;
+  profileId: string | null;
   deviceCount: number;
   /** Latest sign-in or sync of any of the user's devices (ISO 8601). */
   lastSeenAt: string | null;

@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import type { ProfileTable } from '@sync-link/protocol';
 
 /**
  * The server's own configuration database (config.db). The business data lives in the target
@@ -60,6 +61,21 @@ export const userVariables = sqliteTable('user_variables', {
 });
 export type UserVariableRow = typeof userVariables.$inferSelect;
 
+/** Sync profiles: what a user's devices get. `draft` is edited in the web UI; versions are published from it. */
+export const profiles = sqliteTable(
+  'profiles',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    description: text('description').notNull().default(''),
+    draft: text('draft', { mode: 'json' }).$type<ProfileTable[]>().notNull().default([]),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull().default(now),
+    updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull().default(now),
+  },
+  (t) => [uniqueIndex('profiles_name_lower_uq').on(sql`lower(${t.name})`)],
+);
+export type ProfileRow = typeof profiles.$inferSelect;
+
 /** The people whose devices synchronize. They never sign in to the web UI. */
 export const syncUsers = sqliteTable(
   'sync_users',
@@ -72,6 +88,8 @@ export const syncUsers = sqliteTable(
     enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
     /** Values of the user variables, by name. */
     variables: text('variables', { mode: 'json' }).$type<Record<string, string | number | boolean | null>>().notNull().default({}),
+    /** What the user's devices get; none = they can sign in but not sync. */
+    profileId: text('profile_id').references(() => profiles.id, { onDelete: 'set null' }),
     createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull().default(now),
     updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull().default(now),
   },
