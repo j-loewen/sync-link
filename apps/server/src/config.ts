@@ -13,6 +13,10 @@ export interface AppConfig {
   configDbPath: string;
   /** true behind a reverse proxy, so client IPs are correct. */
   trustProxy: boolean;
+  /** Admin sign-in lifetime in days (sliding). */
+  sessionDays: number;
+  /** Secure flag of the admin session cookie (COOKIE_SECURE); set it when the admin UI is served over https. */
+  cookieSecure: boolean;
   /** Built admin SPA to serve; undefined = API only (dev uses the Vite dev server). */
   webDist: string | undefined;
   logLevel: string;
@@ -21,6 +25,11 @@ export interface AppConfig {
 function bool(value: string | undefined, fallback: boolean): boolean {
   if (value === undefined || value.trim() === '') return fallback;
   return ['1', 'true', 'yes', 'on'].includes(value.trim().toLowerCase());
+}
+
+function int(value: string | undefined, fallback: number): number {
+  const n = Number.parseInt(value ?? '', 10);
+  return Number.isFinite(n) ? n : fallback;
 }
 
 function port(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
@@ -44,6 +53,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     dataDir,
     configDbPath: env.CONFIG_DB_PATH ?? path.join(dataDir, 'config.db'),
     trustProxy: bool(env.TRUST_PROXY, false),
+    sessionDays: Math.max(1, int(env.SESSION_DAYS, 7)),
+    cookieSecure: bool(env.COOKIE_SECURE, false),
     webDist: env.WEB_DIST,
     logLevel: env.LOG_LEVEL ?? 'info',
   };

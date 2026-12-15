@@ -1,12 +1,53 @@
 {
-  "app": {
-    "name": "sync-link"
+  "common": {
+    "cancel": "Cancel",
+    "save": "Save"
   },
-  "status": {
-    "title": "Server status",
-    "adminApi": "Admin API",
+  "layout": {
+    "menu": "Menu",
+    "account": "Account",
+    "darkMode": "Dark mode",
+    "lightMode": "Light mode"
+  },
+  "nav": {
+    "dashboard": "Dashboard"
+  },
+  "auth": {
+    "signIn": "Sign in",
+    "signOut": "Sign out",
+    "username": "Username",
+    "usernameHint": "3–32 characters: letters, digits, dot, dash, underscore",
+    "password": "Password",
+    "passwordHint": "At least 8 characters",
+    "confirmPassword": "Confirm password",
+    "mismatch": "The passwords do not match",
+    "setup": "Set up sync-link",
+    "setupHint": "Create the admin account. It is the only account that can open this web interface.",
+    "createAdmin": "Create admin account"
+  },
+  "account": {
+    "changePassword": "Change password",
+    "currentPassword": "Current password",
+    "newPassword": "New password",
+    "passwordChanged": "Password changed",
+    "otherSessionsHint": "All other browsers signed in with this account are signed out."
+  },
+  "dashboard": {
+    "status": "Status",
+    "server": "Server",
     "online": "Online",
     "offline": "Not reachable",
-    "next": "Sign-in, database connection and sync profiles come in the next milestones."
+    "nextSteps": "Coming next",
+    "stepDatabase": "Connect the database to synchronize",
+    "stepUsers": "Add sync users and their devices",
+    "stepProfiles": "Design what each user's devices receive"
+  },
+  "errors": {
+    "network": "The server cannot be reached.",
+    "unknown": "Something went wrong.",
+    "wrong_login": "Wrong username or password.",
+    "wrong_password": "The current password is wrong.",
+    "already_set_up": "The server is already set up. Please sign in.",
+    "rate_limited": "Too many attempts. Please wait a minute and try again."
   }
 }

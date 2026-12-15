@@ -1,7 +1,10 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { FastifyInstance, InjectOptions } from 'fastify';
+import { CSRF_HEADER, CSRF_HEADER_VALUE } from '@sync-link/protocol';
 import { buildAdminApp } from '../src/admin-app';
+import { SESSION_COOKIE } from '../src/auth/sessions';
 import { loadConfig } from '../src/config';
 import { openConfigDb } from '../src/db';
 import { buildSyncApp } from '../src/sync-app';
@@ -19,4 +22,27 @@ export async function makeApps(env: Record<string, string> = {}) {
     fs.rmSync(dataDir, { recursive: true, force: true });
   };
   return { admin, sync, db, config, close };
+}
+
+/** A browser-like client of the admin port: keeps its session cookie and sends the CSRF header. */
+export function client(app: FastifyInstance, opts: { csrf?: boolean } = {}) {
+  let cookie: string | undefined;
+  async function request(method: InjectOptions['method'], url: string, payload?: unknown) {
+    const res = await app.inject({
+      method,
+      url,
+      payload: payload as InjectOptions['payload'],
+      headers: { ...(opts.csrf !== false && { [CSRF_HEADER]: CSRF_HEADER_VALUE }), ...(cookie && { cookie }) },
+    });
+    const set = res.cookies.find((c) => c.name === SESSION_COOKIE);
+    if (set) cookie = set.value ? `${SESSION_COOKIE}=${set.value}` : undefined;
+    return res;
+  }
+  return {
+    cookie: () => cookie,
+    get: (url: string) => request('GET', url),
+    post: (url: string, body?: unknown) => request('POST', url, body),
+    setup: (username = 'admin', password = 'password123') => request('POST', '/api/auth/setup', { username, password }),
+    login: (username = 'admin', password = 'password123') => request('POST', '/api/auth/login', { username, password }),
+  };
 }

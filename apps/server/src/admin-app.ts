@@ -1,12 +1,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import Fastify from 'fastify';
+import cookie from '@fastify/cookie';
+import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import { sql } from 'drizzle-orm';
 import { APP_ID, type AdminHealth } from '@sync-link/protocol';
 import type { AppConfig } from './config';
 import type { Db } from './db';
+import { purgeExpiredSessions } from './auth/sessions';
 import { installErrorHandler } from './lib/errors';
+import authPlugin from './plugins/auth';
+import { authRoutes } from './routes/auth';
 
 const CSP = [
   "default-src 'self'",
@@ -38,10 +43,15 @@ export async function buildAdminApp(config: AppConfig, db: Db) {
     return payload;
   });
 
+  await app.register(cookie);
+  await app.register(rateLimit, { global: false });
+  await app.register(authPlugin, { db, config });
+
   app.get('/api/health', async (): Promise<AdminHealth> => {
     db.run(sql`select 1`);
     return { ok: true, app: APP_ID };
   });
+  await app.register(authRoutes, { db, config });
 
   const webDist = config.webDist;
   if (webDist && fs.existsSync(path.join(webDist, 'index.html'))) {
@@ -62,6 +72,11 @@ export async function buildAdminApp(config: AppConfig, db: Db) {
     }
     return reply.code(404).send({ error: 'not_found', message: 'Not found' });
   });
+
+  purgeExpiredSessions(db);
+  const housekeeping = setInterval(() => purgeExpiredSessions(db), 60 * 60 * 1000);
+  housekeeping.unref();
+  app.addHook('onClose', async () => clearInterval(housekeeping));
 
   return app;
 }

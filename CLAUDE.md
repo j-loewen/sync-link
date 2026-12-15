@@ -21,8 +21,10 @@ npm run db:generate -w @sync-link/server -- --name <what-changed>
 ## Layout
 
 ```
-apps/server/src/   index.ts (starts both listeners), admin-app.ts (ADMIN_PORT: web UI + /api),
-                   sync-app.ts (SYNC_PORT: /sync device protocol), config.ts (all env vars), db/ (config DB)
+apps/server/src/   index.ts (starts both listeners, or runs a cli.ts command), admin-app.ts (ADMIN_PORT:
+                   web UI + /api), sync-app.ts (SYNC_PORT: /sync device protocol), config.ts (all env vars),
+                   db/ (config DB), auth/ (passwords, sessions), plugins/, routes/, services/
+apps/server/test/  vitest; helpers.ts has makeApps() and a browser-like client()
 apps/web/src/      admin SPA: pages/, api.ts, router.tsx, i18n.ts, locales/en.json
 packages/protocol/ zod schemas + types of the device protocol and admin API (TS source, no build)
 ```
@@ -31,6 +33,11 @@ packages/protocol/ zod schemas + types of the device protocol and admin API (TS 
 
 - **Two listeners, kept apart.** Admin routes live only on the admin app (`/api/*`), device routes
   only on the sync app (`/sync/*`). Tests check that each 404s on the other.
+- **Every admin API route calls `requireAdmin(req)`** (`plugins/auth.ts`), except `/api/health` and
+  the public `/api/auth/*` routes. Mutating requests need the `CSRF_HEADER` from `@sync-link/protocol`;
+  the web app's `api.ts` and the tests' `client()` send it.
+- **Admins and sync users are different things**: `admins` sign in to the web UI only; sync users
+  (milestone 4) sign in from devices on the sync port only.
 - **The device protocol may only grow** (`packages/protocol`, `docs/protocol.md`): old clients meet
   new servers. Bump `PROTOCOL_VERSION` only for additions a client must know about.
 - **Target-DB env vars have no prefix:** `DB_TYPE`, `DB_HOST`, `DB_FILE`, ... New env vars go in

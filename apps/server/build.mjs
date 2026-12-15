@@ -8,7 +8,7 @@ import { build } from 'esbuild';
  * Packages with native binaries: cannot be bundled, installed next to the bundle instead.
  * better-sqlite3 is an alias of better-sqlite3-multiple-ciphers (encryption); the alias is kept.
  */
-const NATIVE = ['better-sqlite3'];
+const NATIVE = ['better-sqlite3', '@node-rs/argon2'];
 
 const lock = JSON.parse(fs.readFileSync('../../package-lock.json', 'utf8'));
 const runtimeDeps = Object.fromEntries(

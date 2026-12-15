@@ -14,6 +14,8 @@ All settings are environment variables. With Docker Compose they go in `.env` ne
 | `HOST` | `0.0.0.0` | Address both ports listen on. |
 | `DATA_DIR` | `/data` (image), `./data` (dev) | Holds `config.db`, the server's own configuration. |
 | `CONFIG_DB_PATH` | `<DATA_DIR>/config.db` | Path of the configuration database. |
+| `SESSION_DAYS` | `7` | Admin web UI sign-in lifetime in days; extended while in use. |
+| `COOKIE_SECURE` | `false` | `true` when the admin web UI is served over https (marks the session cookie Secure). |
 | `TRUST_PROXY` | `false` | `true` behind a reverse proxy, so client IPs are correct. |
 | `LOG_LEVEL` | `info` | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`. |
 | `TZ` | `UTC` | Time zone of log timestamps. |

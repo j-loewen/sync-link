@@ -125,7 +125,7 @@ last_seen, blocked) · profiles (draft JSON) · profile_versions (immutable publ
 ## Milestones (each one ends runnable and tested)
 1. ✅ **Skeleton:** the monorepo as above, two Fastify listeners, `/api/health` and `/sync/health`, Dockerfile and
    compose (two ports, `/data` volume), `npm run dev`, typecheck, vitest.
-2. **Admin auth and UI shell:** first-user registration as admin, login and logout, Mantine layout.
+2. ✅ **Admin auth and UI shell:** first-user registration as admin, login and logout, Mantine layout.
 3. **Dialect interface + SQLite adapter:** connect, introspect (tables, columns, PKs, FKs, types → logical
    types). UI: connection status and schema browser. In Docker, the SQLite file comes from a mounted volume
    (`DB_FILE`) that the other apps share.

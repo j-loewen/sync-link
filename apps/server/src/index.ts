@@ -2,11 +2,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildAdminApp } from './admin-app';
+import { runCli } from './cli';
 import { loadConfig } from './config';
 import { openConfigDb } from './db';
 import { buildSyncApp } from './sync-app';
 
 const config = loadConfig();
+if (await runCli(process.argv.slice(2), config)) process.exit();
+
 // In the production bundle the SPA build is copied to dist/public next to this file.
 const bundledWeb = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
 config.webDist ??= fs.existsSync(bundledWeb) ? bundledWeb : undefined;

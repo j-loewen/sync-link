@@ -1,11 +1,20 @@
 import { createRootRoute, createRoute, createRouter, Outlet } from '@tanstack/react-router';
-import { StatusPage } from './pages/StatusPage';
+import { AppLayout } from './components/AppLayout';
+import { LoginPage, SetupPage } from './pages/AuthPages';
+import { DashboardPage } from './pages/DashboardPage';
 
 const rootRoute = createRootRoute({ component: Outlet });
 
-const statusRoute = createRoute({ getParentRoute: () => rootRoute, path: '/', component: StatusPage });
+const loginRoute = createRoute({ getParentRoute: () => rootRoute, path: '/login', component: LoginPage });
+const setupRoute = createRoute({ getParentRoute: () => rootRoute, path: '/setup', component: SetupPage });
 
-export const router = createRouter({ routeTree: rootRoute.addChildren([statusRoute]) });
+/** Everything below needs a signed-in admin (guarded in AppLayout). */
+const appRoute = createRoute({ getParentRoute: () => rootRoute, id: 'app', component: AppLayout });
+const dashboardRoute = createRoute({ getParentRoute: () => appRoute, path: '/', component: DashboardPage });
+
+export const router = createRouter({
+  routeTree: rootRoute.addChildren([loginRoute, setupRoute, appRoute.addChildren([dashboardRoute])]),
+});
 
 declare module '@tanstack/react-router' {
   interface Register {
