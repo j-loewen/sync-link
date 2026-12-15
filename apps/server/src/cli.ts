@@ -1,4 +1,6 @@
 import { randomBytes } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import type { AppConfig } from './config';
 import { openConfigDb } from './db';
 import { deleteAdminSessions } from './auth/sessions';
@@ -31,6 +33,19 @@ export async function runCli(argv: string[], config: AppConfig): Promise<boolean
     console.log('All its sessions were signed out. Change the password after signing in.');
   } finally {
     db.$client.close();
+    giveBackFiles(config.configDbPath);
   }
   return true;
+}
+
+/**
+ * Run as root (`docker exec` without `-u node`), SQLite may have created files the server, which
+ * runs as another user, cannot open. Hand them to the owner of the data directory.
+ */
+function giveBackFiles(dbPath: string) {
+  if (dbPath === ':memory:' || process.getuid?.() !== 0) return;
+  const { uid, gid } = fs.statSync(path.dirname(path.resolve(dbPath)));
+  for (const file of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) {
+    if (fs.existsSync(file)) fs.chownSync(file, uid, gid);
+  }
 }

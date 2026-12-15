@@ -23,8 +23,8 @@ with the account are signed out.
 On the Docker host:
 
 ```sh
-docker exec -u node sync-link node index.js reset-admin-password
+docker exec -u 1000:1000 sync-link node index.js reset-admin-password
 ```
 
 It prints a new random password and signs out every session of the admin account. Sign in with it
-and change it. (`-u node` keeps the database files owned by the user the server runs as.)
+and change it. (`-u` with your `PUID:PGID` keeps the database files owned by the user the server runs as.)

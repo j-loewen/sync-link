@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { buildAdminApp } from './admin-app';
 import { runCli } from './cli';
 import { loadConfig } from './config';
+import { checkDataDir } from './data-dir';
 import { openConfigDb } from './db';
 import { buildSyncApp } from './sync-app';
 
@@ -14,6 +15,13 @@ if (await runCli(process.argv.slice(2), config)) process.exit();
 const bundledWeb = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
 config.webDist ??= fs.existsSync(bundledWeb) ? bundledWeb : undefined;
 
+try {
+  checkDataDir(config.configDbPath);
+} catch (err) {
+  // A plain message, not a stack trace: this is a setup problem, not a bug.
+  console.error(`sync-link cannot start:\n${(err as Error).message}`);
+  process.exit(1);
+}
 const db = openConfigDb(config.configDbPath);
 const admin = await buildAdminApp(config, db);
 const sync = await buildSyncApp(config, db);

@@ -32,7 +32,9 @@ ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     ADMIN_PORT=3000 \
     SYNC_PORT=3001 \
-    DATA_DIR=/data
+    DATA_DIR=/data \
+    PUID=1000 \
+    PGID=1000
 RUN apk add --no-cache su-exec && mkdir -p /data && chown node:node /data
 COPY --from=runtime-deps --chown=node:node /app/node_modules ./node_modules
 # index.js (bundled server), drizzle/ (migrations), public/ (admin web app), package.json

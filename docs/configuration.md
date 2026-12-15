@@ -9,6 +9,7 @@ All settings are environment variables. With Docker Compose they go in `.env` ne
 |---|---|---|
 | `ADMIN_HOST_PORT` | `8090` | Host port of the admin web UI (compose only). |
 | `SYNC_HOST_PORT` | `8091` | Host port of the sync API for devices (compose only). |
+| `PUID` / `PGID` | `1000` / `1000` | User and group id the server runs as; the files in `./data` are given to them at start. Use these, not compose's `user:` (see below). |
 | `ADMIN_PORT` | `3000` | Port of the admin web UI inside the container. |
 | `SYNC_PORT` | `3001` | Port of the sync API inside the container. Must differ from `ADMIN_PORT`. |
 | `HOST` | `0.0.0.0` | Address both ports listen on. |
@@ -19,6 +20,12 @@ All settings are environment variables. With Docker Compose they go in `.env` ne
 | `TRUST_PROXY` | `false` | `true` behind a reverse proxy, so client IPs are correct. |
 | `LOG_LEVEL` | `info` | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`. |
 | `TZ` | `UTC` | Time zone of log timestamps. |
+
+### Why not `user:` in the compose file
+
+Docker creates a missing bind-mount folder (`./data`) as root. The container therefore starts as
+root, gives `/data` to `PUID:PGID` and only then starts the server as that user. Started with
+`user:`, it cannot change the owner, and the server stops with *Cannot write to the data directory*.
 
 ## Target database
 
