@@ -1,0 +1,51 @@
+# sync-link
+
+Offline-first database sync: a Docker-hosted server keeps a business database (shared with other
+apps) in sync with small client libraries on mobile/desktop devices. Fastify + SQLite (Drizzle) for
+the server's own config, React + Mantine admin SPA, npm workspaces `@sync-link/*`. The setup copies
+`D:\Projects\docker\magpie`; look there for proven patterns (auth, sessions, CSRF, i18n tests).
+
+The milestone plan is in `docs/roadmap.md`. Work milestone by milestone; each ends runnable and tested.
+
+## Commands
+
+```sh
+npm install                       # .npmrc sets ignore-scripts; native modules use prebuilt binaries
+npm run dev                       # admin API :3000 + sync API :3001 (tsx watch) + Vite :5173 (proxies /api)
+npm test                          # server tests (vitest, in-memory config DB)
+npm run typecheck                 # all workspaces; run before calling work done
+npm run build                     # web + server bundle (apps/server/dist)
+npm run db:generate -w @sync-link/server -- --name <what-changed>
+```
+
+## Layout
+
+```
+apps/server/src/   index.ts (starts both listeners), admin-app.ts (ADMIN_PORT: web UI + /api),
+                   sync-app.ts (SYNC_PORT: /sync device protocol), config.ts (all env vars), db/ (config DB)
+apps/web/src/      admin SPA: pages/, api.ts, router.tsx, i18n.ts, locales/en.json
+packages/protocol/ zod schemas + types of the device protocol and admin API (TS source, no build)
+```
+
+## Rules
+
+- **Two listeners, kept apart.** Admin routes live only on the admin app (`/api/*`), device routes
+  only on the sync app (`/sync/*`). Tests check that each 404s on the other.
+- **The device protocol may only grow** (`packages/protocol`, `docs/protocol.md`): old clients meet
+  new servers. Bump `PROTOCOL_VERSION` only for additions a client must know about.
+- **Target-DB env vars have no prefix:** `DB_TYPE`, `DB_HOST`, `DB_FILE`, ... New env vars go in
+  `config.ts`, `.env.example` and `docs/configuration.md`.
+- **Filter variables (`{{user.x}}`) are always bound as parameters**, never concatenated into SQL.
+- **Don't add dependencies that need install scripts or a native build** (`.npmrc` and the Dockerfile
+  disable them). `better-sqlite3` is an alias of `better-sqlite3-multiple-ciphers` for its prebuilt binaries.
+- **Schema changes of the config DB need a migration** (`db:generate`); check the generated SQL.
+- **All UI text goes through `t()`** with keys in `apps/web/src/locales/en.json`.
+- TypeScript is strict with `noUncheckedIndexedAccess` and `verbatimModuleSyntax` (use `import type`).
+- Line endings are LF; the code is built and run on Linux.
+
+## Environment notes
+
+- Development happens on Windows; **Docker runs on a separate Linux machine** (no docker CLI here).
+  Build and run the image there; test databases for other dialects run there too (reach them with `DB_HOST`).
+- Dev data lives in `apps/server/data/` (git-ignored).
+- Stopping `npm run dev` can leave node processes holding :3000/:3001/:5173 — check with `netstat -ano`.

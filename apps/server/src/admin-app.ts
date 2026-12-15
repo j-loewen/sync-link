@@ -1,0 +1,67 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import Fastify from 'fastify';
+import fastifyStatic from '@fastify/static';
+import { sql } from 'drizzle-orm';
+import { APP_ID, type AdminHealth } from '@sync-link/protocol';
+import type { AppConfig } from './config';
+import type { Db } from './db';
+import { installErrorHandler } from './lib/errors';
+
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'", // Mantine injects style tags
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "frame-ancestors 'none'",
+  "form-action 'self'",
+].join('; ');
+
+/** The admin listener (ADMIN_PORT): the web UI and its JSON API under /api. Devices never use it. */
+export async function buildAdminApp(config: AppConfig, db: Db) {
+  const app = Fastify({
+    logger: config.logLevel === 'silent' ? false : { level: config.logLevel, msgPrefix: '[admin] ' },
+    trustProxy: config.trustProxy,
+    bodyLimit: 5 * 1024 * 1024,
+  });
+  installErrorHandler(app);
+
+  app.addHook('onSend', async (_req, reply, payload) => {
+    reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('Referrer-Policy', 'same-origin');
+    reply.header('X-Frame-Options', 'DENY');
+    if (String(reply.getHeader('content-type') ?? '').startsWith('text/html')) reply.header('Content-Security-Policy', CSP);
+    return payload;
+  });
+
+  app.get('/api/health', async (): Promise<AdminHealth> => {
+    db.run(sql`select 1`);
+    return { ok: true, app: APP_ID };
+  });
+
+  const webDist = config.webDist;
+  if (webDist && fs.existsSync(path.join(webDist, 'index.html'))) {
+    await app.register(fastifyStatic, {
+      root: webDist,
+      setHeaders: (res, filePath) => {
+        // Vite emits content-hashed file names under /assets, so they can be cached forever.
+        const hashed = filePath.includes(`${path.sep}assets${path.sep}`);
+        res.header('Cache-Control', hashed ? 'public, max-age=31536000, immutable' : 'no-cache');
+      },
+    });
+  }
+
+  app.setNotFoundHandler((req, reply) => {
+    // SPA fallback: unknown non-API GETs get index.html so client-side routes work on reload.
+    if (webDist && req.method === 'GET' && !req.url.startsWith('/api/')) {
+      return reply.header('Cache-Control', 'no-cache').sendFile('index.html');
+    }
+    return reply.code(404).send({ error: 'not_found', message: 'Not found' });
+  });
+
+  return app;
+}

@@ -1,0 +1,31 @@
+import Fastify from 'fastify';
+import { APP_ID, PROTOCOL_VERSION, type SyncHealth } from '@sync-link/protocol';
+import type { AppConfig } from './config';
+import type { Db } from './db';
+import { installErrorHandler } from './lib/errors';
+
+/**
+ * The sync listener (SYNC_PORT): the device protocol under /sync (see docs/protocol.md).
+ * JSON only, no web UI and no cookies: devices authenticate with their device token.
+ */
+export async function buildSyncApp(config: AppConfig, _db: Db) {
+  const app = Fastify({
+    logger: config.logLevel === 'silent' ? false : { level: config.logLevel, msgPrefix: '[sync] ' },
+    trustProxy: config.trustProxy,
+    // Push batches can be large; the client splits bigger outboxes into several batches.
+    bodyLimit: 20 * 1024 * 1024,
+  });
+  installErrorHandler(app);
+
+  app.addHook('onSend', async (_req, reply, payload) => {
+    reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('Cache-Control', 'no-store');
+    return payload;
+  });
+
+  app.get('/sync/health', async (): Promise<SyncHealth> => ({ ok: true, app: APP_ID, protocolVersions: [PROTOCOL_VERSION] }));
+
+  app.setNotFoundHandler((_req, reply) => reply.code(404).send({ error: 'not_found', message: 'Not found' }));
+
+  return app;
+}

@@ -1,0 +1,12 @@
+{
+  "app": {
+    "name": "sync-link"
+  },
+  "status": {
+    "title": "Server status",
+    "adminApi": "Admin API",
+    "online": "Online",
+    "offline": "Not reachable",
+    "next": "Sign-in, database connection and sync profiles come in the next milestones."
+  }
+}

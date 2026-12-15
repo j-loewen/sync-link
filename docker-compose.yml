@@ -1,0 +1,17 @@
+services:
+  sync-link:
+    build: .
+    image: sync-link:latest
+    container_name: sync-link
+    restart: unless-stopped
+    ports:
+      # Admin web UI (browser) and the sync API (devices). Publish the sync port to the devices'
+      # network; keep the admin port internal or behind a reverse proxy if you can.
+      - "${ADMIN_HOST_PORT:-8090}:3000"
+      - "${SYNC_HOST_PORT:-8091}:3001"
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - ./data:/data
+    # All settings are in .env next to this file (start from .env.example).
+    env_file:
+      - .env

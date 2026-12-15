@@ -1,0 +1,33 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { buildAdminApp } from './admin-app';
+import { loadConfig } from './config';
+import { openConfigDb } from './db';
+import { buildSyncApp } from './sync-app';
+
+const config = loadConfig();
+// In the production bundle the SPA build is copied to dist/public next to this file.
+const bundledWeb = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
+config.webDist ??= fs.existsSync(bundledWeb) ? bundledWeb : undefined;
+
+const db = openConfigDb(config.configDbPath);
+const admin = await buildAdminApp(config, db);
+const sync = await buildSyncApp(config, db);
+
+let closing = false;
+async function shutdown(signal: string) {
+  if (closing) return;
+  closing = true;
+  admin.log.info(`${signal} received, shutting down`);
+  await Promise.allSettled([sync.close(), admin.close()]);
+  db.$client.close();
+  process.exit(0);
+}
+process.on('SIGTERM', () => void shutdown('SIGTERM'));
+process.on('SIGINT', () => void shutdown('SIGINT'));
+
+await admin.listen({ host: config.host, port: config.adminPort });
+await sync.listen({ host: config.host, port: config.syncPort });
+admin.log.info(`Data in ${config.dataDir}`);
+if (!config.webDist) admin.log.info('No web build found: the admin port serves the API only (use the Vite dev server)');
