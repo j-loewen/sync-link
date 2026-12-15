@@ -142,7 +142,10 @@ Devices never get the draft you edit, only **published versions**. **Save** the 
 tables and columns, renames, changed columns) and which tables they load again (new tables and
 columns, a changed filter or direction). Changing only a name on the device is a rename: the data
 stays on the device. A profile with errors cannot be published; publishing a draft that gives exactly
-the latest version creates none.
+the latest version creates none. Devices also get the references between the profile's tables (the
+database's foreign keys), so a row inserted on a device can be referred to before it has its final
+key. Versions published before references were sent have none: publish the profile once more (a
+new version is created even with an unchanged draft).
 
 The badges next to the profile's name show the latest version and **Unpublished changes** when the
 draft differs from it. **⋯ → Version history** lists the versions with what each changed;

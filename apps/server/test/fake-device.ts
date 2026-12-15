@@ -95,23 +95,20 @@ export class FakeDevice {
     const key = this.keyOf(table, keyRow);
     const row = this.data.get(table)?.get(key);
     if (!row) throw new Error(`No row ${key} in ${table}`);
+    // The base of a column is its value before this change: the server applies the device's changes in order.
+    const base: WireRow = Object.fromEntries(Object.keys(values).map((n) => [n, row[n] ?? null]));
     Object.assign(row, values);
-    // The base of a column is what the server had before the first unsent change of it.
-    const server = this.server.get(table)?.get(key) ?? {};
-    const base: WireRow = {};
-    for (const n of Object.keys(values)) {
-      const earlier = [...(this.sending?.changes ?? []), ...this.outbox].find((c) => c.op === 'update' && c.table === table && this.keyOf(table, c.key) === key && n in (c.base ?? {}));
-      base[n] = earlier && earlier.op === 'update' ? earlier.base![n]! : (server[n] ?? null);
-    }
     const pk = Object.fromEntries(this.tableDef(table).primaryKey.map((k) => [k, row[k]!]));
     this.outbox.push({ op: 'update', table, key: pk, values, base, changedAt: this.now() });
   }
 
   delete(table: string, keyRow: WireRow) {
     const key = this.keyOf(table, keyRow);
+    // The base is the row as the device has it, its unsent changes included (they are applied first).
+    const base = { ...(this.data.get(table)?.get(key) ?? this.server.get(table)?.get(key) ?? {}) };
     this.data.get(table)?.delete(key);
     const pk = Object.fromEntries(this.tableDef(table).primaryKey.map((k) => [k, keyRow[k]!]));
-    this.outbox.push({ op: 'delete', table, key: pk, base: { ...(this.server.get(table)?.get(key) ?? {}) }, changedAt: this.now() });
+    this.outbox.push({ op: 'delete', table, key: pk, base, changedAt: this.now() });
   }
 
   // --- storing what the server sends ---

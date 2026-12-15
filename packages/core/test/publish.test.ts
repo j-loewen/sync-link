@@ -50,6 +50,45 @@ const profileTable: ProfileTable = {
   insertDefaults: { created_by: '{{user.id}}', price: '0' },
 };
 
+describe('buildPublishedSchema: references', () => {
+  const customers = {
+    schema: null,
+    name: 'customers',
+    columns: [col('id', { type: { kind: 'int64' as const }, nullable: false, autoIncrement: true }), col('name')],
+    primaryKey: ['id'],
+    foreignKeys: [],
+    uniqueKeys: [],
+  };
+  const orders = {
+    ...DB.tables[0]!,
+    foreignKeys: [
+      { columns: ['customer_id'], refSchema: null, refTable: 'customers', refColumns: ['id'] },
+      { columns: ['created_by'], refSchema: null, refTable: 'users', refColumns: ['id'] },
+    ],
+  };
+  const db: DbSchema = { tables: [orders, customers] };
+  const clients: ProfileTable = {
+    ...profileTable,
+    name: 'customers',
+    clientName: 'clients',
+    filter: '',
+    insertDefaults: {},
+    columns: [{ name: 'id', clientName: 'client_id', mode: 'inherit', conflictPolicy: null }],
+  };
+
+  it('keeps references between synchronized columns, in device names', () => {
+    const [t] = buildPublishedSchema([profileTable, clients], db).tables;
+    expect(t!.foreignKeys).toEqual([{ columns: ['customer_id'], refTable: 'clients', refColumns: ['client_id'] }]);
+    expect(toDeviceSchema({ tables: [t!] }).tables[0]!.foreignKeys).toEqual(t!.foreignKeys);
+  });
+
+  it('has none when the table referred to is not synchronized', () => {
+    const [t] = buildPublishedSchema([profileTable], db).tables;
+    expect(t).not.toHaveProperty('foreignKeys');
+    expect(toDeviceSchema({ tables: [t!] }).tables[0]).not.toHaveProperty('foreignKeys');
+  });
+});
+
 describe('buildPublishedSchema', () => {
   const published = buildPublishedSchema([profileTable], DB);
   const t = published.tables[0]!;

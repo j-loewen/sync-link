@@ -21,6 +21,16 @@ export const schemaColumnSchema = z.object({
 });
 export type SchemaColumn = z.infer<typeof schemaColumnSchema>;
 
+/** A reference to a row of another device table (a foreign key of the server's database). */
+export const schemaForeignKeySchema = z.object({
+  /** Columns of this table, in the order of `refColumns`. */
+  columns: z.array(z.string()).min(1),
+  /** The device table referred to. */
+  refTable: z.string(),
+  refColumns: z.array(z.string()).min(1),
+});
+export type SchemaForeignKey = z.infer<typeof schemaForeignKeySchema>;
+
 export const schemaTableSchema = z.object({
   /** Name on the device. */
   name: z.string(),
@@ -33,6 +43,12 @@ export const schemaTableSchema = z.object({
    */
   serverAssignedKey: z.boolean(),
   columns: z.array(schemaColumnSchema),
+  /**
+   * References to other tables of the device: when a row gets its final key, the device moves
+   * the references to it as well. Only between synchronized columns; missing = none (versions
+   * published before references were sent have none).
+   */
+  foreignKeys: z.array(schemaForeignKeySchema).optional(),
 });
 export type SchemaTable = z.infer<typeof schemaTableSchema>;
 
@@ -49,8 +65,14 @@ export const schemaOpSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('createTable'), table: schemaTableSchema }),
   z.object({ op: z.literal('dropTable'), table: z.string() }),
   z.object({ op: z.literal('renameTable'), table: z.string(), to: z.string() }),
-  /** New table settings (its columns are changed by the column ops). */
-  z.object({ op: z.literal('alterTable'), table: z.string(), direction: z.enum(SYNC_DIRECTIONS), serverAssignedKey: z.boolean() }),
+  /** New table settings (its columns are changed by the column ops). `foreignKeys` missing: unchanged. */
+  z.object({
+    op: z.literal('alterTable'),
+    table: z.string(),
+    direction: z.enum(SYNC_DIRECTIONS),
+    serverAssignedKey: z.boolean(),
+    foreignKeys: z.array(schemaForeignKeySchema).optional(),
+  }),
   z.object({ op: z.literal('addColumn'), table: z.string(), column: schemaColumnSchema }),
   z.object({ op: z.literal('dropColumn'), table: z.string(), column: z.string() }),
   z.object({ op: z.literal('renameColumn'), table: z.string(), column: z.string(), to: z.string() }),

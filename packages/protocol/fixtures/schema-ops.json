@@ -94,6 +94,17 @@
                 "required": false,
                 "direction": "clientToServer"
               }
+            ],
+            "foreignKeys": [
+              {
+                "columns": [
+                  "customer_id"
+                ],
+                "refTable": "customers",
+                "refColumns": [
+                  "id"
+                ]
+              }
             ]
           }
         }
@@ -186,6 +197,17 @@
                 "required": false,
                 "direction": "clientToServer"
               }
+            ],
+            "foreignKeys": [
+              {
+                "columns": [
+                  "customer_id"
+                ],
+                "refTable": "customers",
+                "refColumns": [
+                  "id"
+                ]
+              }
             ]
           }
         ]
@@ -276,6 +298,17 @@
                 "nullable": true,
                 "required": false,
                 "direction": "clientToServer"
+              }
+            ],
+            "foreignKeys": [
+              {
+                "columns": [
+                  "customer_id"
+                ],
+                "refTable": "customers",
+                "refColumns": [
+                  "id"
+                ]
               }
             ]
           }
@@ -394,6 +427,17 @@
                 "required": false,
                 "direction": "clientToServer"
               }
+            ],
+            "foreignKeys": [
+              {
+                "columns": [
+                  "customer_id"
+                ],
+                "refTable": "customers",
+                "refColumns": [
+                  "id"
+                ]
+              }
             ]
           }
         ]
@@ -485,6 +529,17 @@
                 "required": false,
                 "direction": "clientToServer"
               }
+            ],
+            "foreignKeys": [
+              {
+                "columns": [
+                  "customer_id"
+                ],
+                "refTable": "customers",
+                "refColumns": [
+                  "id"
+                ]
+              }
             ]
           }
         ]
@@ -571,6 +626,17 @@
                 "nullable": true,
                 "required": false,
                 "direction": "serverToClient"
+              }
+            ],
+            "foreignKeys": [
+              {
+                "columns": [
+                  "customer_id"
+                ],
+                "refTable": "customers",
+                "refColumns": [
+                  "id"
+                ]
               }
             ]
           }
@@ -662,6 +728,17 @@
                 "nullable": true,
                 "required": false,
                 "direction": "clientToServer"
+              }
+            ],
+            "foreignKeys": [
+              {
+                "columns": [
+                  "customer_id"
+                ],
+                "refTable": "customers",
+                "refColumns": [
+                  "id"
+                ]
               }
             ]
           }
@@ -765,6 +842,17 @@
                 "required": false,
                 "direction": "clientToServer"
               }
+            ],
+            "foreignKeys": [
+              {
+                "columns": [
+                  "customer_id"
+                ],
+                "refTable": "customers",
+                "refColumns": [
+                  "id"
+                ]
+              }
             ]
           }
         ]
@@ -855,6 +943,17 @@
                 "nullable": true,
                 "required": false,
                 "direction": "clientToServer"
+              }
+            ],
+            "foreignKeys": [
+              {
+                "columns": [
+                  "customer_id"
+                ],
+                "refTable": "customers",
+                "refColumns": [
+                  "id"
+                ]
               }
             ]
           }
@@ -971,6 +1070,17 @@
                 "required": false,
                 "direction": "clientToServer"
               }
+            ],
+            "foreignKeys": [
+              {
+                "columns": [
+                  "customer_id"
+                ],
+                "refTable": "customers",
+                "refColumns": [
+                  "id"
+                ]
+              }
             ]
           }
         ]
@@ -1061,6 +1171,17 @@
                 "nullable": true,
                 "required": false,
                 "direction": "clientToServer"
+              }
+            ],
+            "foreignKeys": [
+              {
+                "columns": [
+                  "customer_id"
+                ],
+                "refTable": "customers",
+                "refColumns": [
+                  "id"
+                ]
               }
             ]
           }
@@ -1170,6 +1291,17 @@
                 "required": false,
                 "direction": "clientToServer"
               }
+            ],
+            "foreignKeys": [
+              {
+                "columns": [
+                  "customer_id"
+                ],
+                "refTable": "customers",
+                "refColumns": [
+                  "id"
+                ]
+              }
             ]
           }
         ]
@@ -1261,6 +1393,17 @@
                 "required": false,
                 "direction": "clientToServer"
               }
+            ],
+            "foreignKeys": [
+              {
+                "columns": [
+                  "customer_id"
+                ],
+                "refTable": "customers",
+                "refColumns": [
+                  "id"
+                ]
+              }
             ]
           }
         ]
@@ -1309,7 +1452,18 @@
           "op": "alterTable",
           "table": "orders",
           "direction": "serverToClient",
-          "serverAssignedKey": false
+          "serverAssignedKey": false,
+          "foreignKeys": [
+            {
+              "columns": [
+                "customer_id"
+              ],
+              "refTable": "customers",
+              "refColumns": [
+                "id"
+              ]
+            }
+          ]
         }
       ],
       "resnapshot": [
@@ -1398,6 +1552,17 @@
                 "nullable": true,
                 "required": false,
                 "direction": "serverToClient"
+              }
+            ],
+            "foreignKeys": [
+              {
+                "columns": [
+                  "customer_id"
+                ],
+                "refTable": "customers",
+                "refColumns": [
+                  "id"
+                ]
               }
             ]
           }
@@ -1490,6 +1655,17 @@
                 "required": false,
                 "direction": "clientToServer"
               }
+            ],
+            "foreignKeys": [
+              {
+                "columns": [
+                  "customer_id"
+                ],
+                "refTable": "customers",
+                "refColumns": [
+                  "id"
+                ]
+              }
             ]
           }
         ]
@@ -1545,6 +1721,17 @@
                 "nullable": true,
                 "required": false,
                 "direction": "clientToServer"
+              }
+            ],
+            "foreignKeys": [
+              {
+                "columns": [
+                  "customer_id"
+                ],
+                "refTable": "customers",
+                "refColumns": [
+                  "id"
+                ]
               }
             ]
           }
@@ -1638,6 +1825,243 @@
                 "required": false,
                 "direction": "clientToServer"
               }
+            ],
+            "foreignKeys": [
+              {
+                "columns": [
+                  "customer_id"
+                ],
+                "refTable": "customers",
+                "refColumns": [
+                  "id"
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "rename a referenced table: the reference follows",
+      "from": {
+        "tables": [
+          {
+            "name": "customers",
+            "direction": "twoWay",
+            "primaryKey": [
+              "id"
+            ],
+            "serverAssignedKey": true,
+            "columns": [
+              {
+                "name": "id",
+                "type": {
+                  "kind": "int64"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "name",
+                "type": {
+                  "kind": "string",
+                  "maxLength": 100
+                },
+                "nullable": false,
+                "required": true,
+                "direction": "twoWay"
+              },
+              {
+                "name": "email",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "twoWay"
+              }
+            ]
+          },
+          {
+            "name": "orders",
+            "direction": "twoWay",
+            "primaryKey": [
+              "id"
+            ],
+            "serverAssignedKey": false,
+            "columns": [
+              {
+                "name": "id",
+                "type": {
+                  "kind": "guid"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "customer_id",
+                "type": {
+                  "kind": "int64"
+                },
+                "nullable": false,
+                "required": true,
+                "direction": "twoWay"
+              },
+              {
+                "name": "status",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "serverToClient"
+              },
+              {
+                "name": "notes",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "clientToServer"
+              }
+            ],
+            "foreignKeys": [
+              {
+                "columns": [
+                  "customer_id"
+                ],
+                "refTable": "customers",
+                "refColumns": [
+                  "id"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "ops": [
+        {
+          "op": "renameTable",
+          "table": "customers",
+          "to": "clients"
+        },
+        {
+          "op": "alterTable",
+          "table": "orders",
+          "direction": "twoWay",
+          "serverAssignedKey": false,
+          "foreignKeys": [
+            {
+              "columns": [
+                "customer_id"
+              ],
+              "refTable": "clients",
+              "refColumns": [
+                "id"
+              ]
+            }
+          ]
+        }
+      ],
+      "resnapshot": [],
+      "to": {
+        "tables": [
+          {
+            "name": "clients",
+            "direction": "twoWay",
+            "primaryKey": [
+              "id"
+            ],
+            "serverAssignedKey": true,
+            "columns": [
+              {
+                "name": "id",
+                "type": {
+                  "kind": "int64"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "name",
+                "type": {
+                  "kind": "string",
+                  "maxLength": 100
+                },
+                "nullable": false,
+                "required": true,
+                "direction": "twoWay"
+              },
+              {
+                "name": "email",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "twoWay"
+              }
+            ]
+          },
+          {
+            "name": "orders",
+            "direction": "twoWay",
+            "primaryKey": [
+              "id"
+            ],
+            "serverAssignedKey": false,
+            "columns": [
+              {
+                "name": "id",
+                "type": {
+                  "kind": "guid"
+                },
+                "nullable": false,
+                "required": false,
+                "direction": "twoWay"
+              },
+              {
+                "name": "customer_id",
+                "type": {
+                  "kind": "int64"
+                },
+                "nullable": false,
+                "required": true,
+                "direction": "twoWay"
+              },
+              {
+                "name": "status",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "serverToClient"
+              },
+              {
+                "name": "notes",
+                "type": {
+                  "kind": "text"
+                },
+                "nullable": true,
+                "required": false,
+                "direction": "clientToServer"
+              }
+            ],
+            "foreignKeys": [
+              {
+                "columns": [
+                  "customer_id"
+                ],
+                "refTable": "clients",
+                "refColumns": [
+                  "id"
+                ]
+              }
             ]
           }
         ]
@@ -1728,6 +2152,17 @@
                 "nullable": true,
                 "required": false,
                 "direction": "clientToServer"
+              }
+            ],
+            "foreignKeys": [
+              {
+                "columns": [
+                  "customer_id"
+                ],
+                "refTable": "customers",
+                "refColumns": [
+                  "id"
+                ]
               }
             ]
           }

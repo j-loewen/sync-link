@@ -252,6 +252,22 @@ describe('sending changes: push', () => {
     expect(d.row('regions', { id: 9 })).toBeUndefined();
   });
 
+  it('applies changes of one row in order: a second change is no conflict with the first', async () => {
+    const w = await pushWorld();
+    const d = await w.device('tablet-1');
+    await d.sync();
+    // email: serverWins. Two local edits, then a delete of another row edited first.
+    d.update('customers', { id: 1 }, { email: 'first@example.com' });
+    d.update('customers', { id: 1 }, { email: 'second@example.com' });
+    d.update('work_orders', { id: OVEN }, { status: 'scheduled' });
+    d.delete('work_orders', { id: OVEN });
+    await d.sync();
+    expect(lastPush(d).results.map((r) => r.status)).toEqual(['applied', 'applied', 'applied', 'applied']);
+    expect(w.get('SELECT email FROM customers WHERE id = 1')).toEqual({ email: 'second@example.com' });
+    expect(w.get('SELECT count(*) AS n FROM work_orders WHERE id = ?', OVEN)).toEqual({ n: 0 });
+    expect(await w.conflicts()).toEqual([]);
+  });
+
   it('applies a batch once, also when the device sends it again', async () => {
     const w = await pushWorld();
     const d = await w.device();

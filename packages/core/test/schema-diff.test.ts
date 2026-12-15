@@ -129,8 +129,25 @@ describe('diffSchemas', () => {
     const to = withTable(V1, 'customers', withColumns({ ...customers, direction: 'serverToClient' }, (c) => ({ ...c, direction: 'serverToClient' })));
     const { ops, resnapshot } = diff(V1, to);
     expect(ops.map((o) => o.op)).toEqual(['alterColumn', 'alterColumn', 'alterColumn', 'alterTable']);
-    expect(ops.at(-1)).toEqual({ op: 'alterTable', table: 'customers', direction: 'serverToClient', serverAssignedKey: false });
+    expect(ops.at(-1)).toEqual({ op: 'alterTable', table: 'customers', direction: 'serverToClient', serverAssignedKey: false, foreignKeys: [] });
     expect(resnapshot).toEqual(['customers']);
+  });
+
+  it('sends references, and changes them when a name they use changes', () => {
+    const ref = { columns: ['customer_id'], refTable: 'customers', refColumns: ['id'] };
+    const withRef = withTable(V1, 'orders', { ...orders, foreignKeys: [ref] });
+    expect(diff(V1, withRef)).toEqual({ ops: [{ op: 'alterTable', table: 'orders', direction: 'twoWay', serverAssignedKey: false, foreignKeys: [ref] }], resnapshot: [] });
+    expect(diff(null, withRef).ops[1]).toMatchObject({ op: 'createTable', table: { name: 'orders', foreignKeys: [ref] } });
+    expect(diff(withRef, withRef)).toEqual({ ops: [], resnapshot: [] });
+
+    const renamed: PublishedSchema = { tables: [{ ...customers, name: 'clients' }, { ...orders, foreignKeys: [{ ...ref, refTable: 'clients' }] }] };
+    expect(diff(withRef, renamed).ops).toEqual([
+      { op: 'renameTable', table: 'customers', to: 'clients' },
+      { op: 'alterTable', table: 'orders', direction: 'twoWay', serverAssignedKey: false, foreignKeys: [{ ...ref, refTable: 'clients' }] },
+    ]);
+    // Taken away again: an empty list, so the device forgets them.
+    const after = applySchemaOps(toDeviceSchema(withRef), diff(withRef, V1).ops);
+    expect(after.tables.find((t) => t.name === 'orders')).not.toHaveProperty('foreignKeys');
   });
 
   it('creates a table again when its primary key changes', () => {

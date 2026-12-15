@@ -65,8 +65,9 @@ function diffTable(a: PublishedTable, b: PublishedTable): { ops: SchemaOp[]; rel
     ops.push({ op: 'addColumn', table, column: deviceColumn(c) });
     reload = true;
   }
-  if (a.direction !== b.direction || a.serverAssignedKey !== b.serverAssignedKey) {
-    ops.push({ op: 'alterTable', table, direction: b.direction, serverAssignedKey: b.serverAssignedKey });
+  // References name tables and columns as the device calls them: renames change them too.
+  if (a.direction !== b.direction || a.serverAssignedKey !== b.serverAssignedKey || references(a) !== references(b)) {
+    ops.push({ op: 'alterTable', table, direction: b.direction, serverAssignedKey: b.serverAssignedKey, foreignKeys: b.foreignKeys ?? [] });
   }
   return { ops, reload };
 }
@@ -81,6 +82,8 @@ function renames(pairs: [string, string][], make: (name: string, to: string) => 
   if (moves.every(([, b]) => !current.has(b.toLowerCase()))) return moves.map(([a, b]) => make(a, b));
   return [...moves.map(([a], i) => make(a, `${TEMP}${i}`)), ...moves.map(([, b], i) => make(`${TEMP}${i}`, b))];
 }
+
+const references = (t: PublishedTable) => JSON.stringify(t.foreignKeys ?? []);
 
 const sourceKey = (t: PublishedTable) => `${t.source.schema ?? ''}.${t.source.name}`.toLowerCase();
 

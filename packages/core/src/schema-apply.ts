@@ -1,4 +1,4 @@
-import type { DeviceSchema, SchemaOp, SchemaTable } from '@sync-link/protocol';
+import type { DeviceSchema, SchemaForeignKey, SchemaOp, SchemaTable } from '@sync-link/protocol';
 
 /**
  * Applies schema operations to a description of a device database: what a client library does to
@@ -31,6 +31,8 @@ export function applySchemaOps(schema: DeviceSchema, ops: readonly SchemaOp[]): 
         const t = tables[index(op.table)]!;
         t.direction = op.direction;
         t.serverAssignedKey = op.serverAssignedKey;
+        if (op.foreignKeys && op.foreignKeys.length > 0) t.foreignKeys = op.foreignKeys.map(copyForeignKey);
+        else if (op.foreignKeys) delete t.foreignKeys;
         break;
       }
       case 'addColumn': {
@@ -64,7 +66,14 @@ export function applySchemaOps(schema: DeviceSchema, ops: readonly SchemaOp[]): 
   return { tables };
 }
 
-const copy = (t: SchemaTable): SchemaTable => ({ ...t, primaryKey: [...t.primaryKey], columns: t.columns.map((c) => ({ ...c })) });
+const copyForeignKey = (f: SchemaForeignKey): SchemaForeignKey => ({ columns: [...f.columns], refTable: f.refTable, refColumns: [...f.refColumns] });
+
+const copy = (t: SchemaTable): SchemaTable => ({
+  ...t,
+  primaryKey: [...t.primaryKey],
+  columns: t.columns.map((c) => ({ ...c })),
+  ...(t.foreignKeys && { foreignKeys: t.foreignKeys.map(copyForeignKey) }),
+});
 
 function columnIndex(t: SchemaTable, name: string): number {
   const i = t.columns.findIndex((c) => c.name === name);

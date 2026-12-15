@@ -158,12 +158,15 @@ last_seen, blocked) · profiles (draft JSON) · profile_versions (immutable publ
 12. **MySQL + MariaDB dialect** (one adapter, version quirks handled inside it).
 13. **MSSQL dialect.**
 14. **Oracle dialect.**
-15. **First client (for testing on Windows):** `client-core-ts` (storage-agnostic: outbox, cursor, schema
-    applier, read-only column guard) + `client-node-sqlite`, and a small demo CLI. End-to-end tests of offline edits,
-    a network cut mid-batch, retries and conflicts. You can also do this right after step 10 if you'd rather test
-    with a real client earlier. The device schema will need the references between synchronized tables, so a
-    client can move its local foreign key values from a temporary key to the server's (the server already maps
-    them in pushed changes).
+15. **First client (for testing on Windows)**, done right after 10, in two steps:
+   - 15a ✅ `@sync-link/client-core` (`clients/core`: storage-agnostic `SyncClient` with outbox, cursor,
+     schema operations, read-only column guard, temporary keys; `MemoryStore`) and
+     `@sync-link/client-node-sqlite` (`SqliteStore`). The device schema carries `foreignKeys`, so references
+     to a temporary key move with it. End-to-end tests against the server with lost requests and responses,
+     retries, conflicts, schema versions. Fixed on the way: an update's `base` is the value just before
+     that change (a second change of a column conflicted with the first).
+   - 15b live notifications in the client (WebSocket with backoff, sync on `hello`/`sync`) and a small demo
+     CLI to try it against the Docker server.
 16. **Later:** Cordova plugin (reuses the TS core), .NET core + SQLite / MSSQL libraries (a port that follows
     `docs/protocol.md` and is checked against the shared JSON fixtures).
 

@@ -98,7 +98,8 @@ to the current one. Types: `packages/protocol/src/schema.ts`.
   "columns": [
     { "name": "id", "type": { "kind": "guid" }, "nullable": false, "required": false, "direction": "twoWay" },
     { "name": "status", "type": { "kind": "string", "maxLength": 20 }, "nullable": false, "required": false, "direction": "serverToClient" }
-  ]
+  ],
+  "foreignKeys": [{ "columns": ["customer_id"], "refTable": "customers", "refColumns": ["id"] }]
 }
 ```
 
@@ -110,6 +111,8 @@ to the current one. Types: `packages/protocol/src/schema.ts`.
   in their own database and check `required` themselves.
 - `serverAssignedKey`: the server's database assigns the key; a row inserted on a device gets a
   temporary key and its final one when it is synchronized.
+- `foreignKeys` (optional, missing = none): references to other tables of the device, between
+  synchronized columns. When a row gets its final key, the device moves the references to it too.
 - Names on the device are plain identifiers (`[A-Za-z_][A-Za-z0-9_]*`) and never start with `_sl_`:
   that prefix is the client libraries' own (outbox, cursors, ...). Names are unique ignoring case.
 
@@ -122,7 +125,7 @@ Applied in order; each names tables and columns as they are at that point.
 | `createTable` | `table` (a table as above) | Create it |
 | `dropTable` | `table` | Drop it with its rows |
 | `renameTable` | `table`, `to` | Rename; rows stay |
-| `alterTable` | `table`, `direction`, `serverAssignedKey` | New table settings |
+| `alterTable` | `table`, `direction`, `serverAssignedKey`, `foreignKeys`? | New table settings (`foreignKeys` missing: unchanged) |
 | `addColumn` | `table`, `column` | Add it (empty until the table is loaded again) |
 | `dropColumn` | `table`, `column` | Drop it (never a key column) |
 | `renameColumn` | `table`, `column`, `to` | Rename; values stay |
@@ -286,13 +289,14 @@ order they were made, and sends it in batches.
 ### The outbox
 
 - **insert**: the new row with every column the device has. In a table with `serverAssignedKey`,
-  give the row a **temporary key: a negative number**, unique per table on the device. The server
-  answers with the real key; later changes (and references from other rows) may still use the
-  temporary key: the server maps it.
+  give the row a **temporary key: a negative number**, unique per table on the device and **never
+  used again** (the server remembers which row it became). The server answers with the real key;
+  later changes (and references from other rows) may still use the temporary key: the server maps it.
 - **update**: the row's key, the changed columns (`values`), and `base`: for each changed column,
-  its value as the device last got it from the server, **before its first unsent change**. A second
-  local change of the same column keeps the first change's base.
-- **delete**: the row's key, and `base`: the row as the device last got it from the server.
+  its value on the device **just before this change**. The server applies a device's changes in
+  order, so a second change of a column starts where the first one left it (not a conflict).
+- **delete**: the row's key, and `base`: the row as the device has it before the delete (its unsent
+  changes included). A row whose insert is not sent yet is simply dropped from the outbox.
 - `changedAt`: the device's time of the change (ISO 8601).
 - A client refuses local changes of `serverToClient` columns and of key columns (delete the row and
   insert it with the new key instead).
@@ -337,7 +341,7 @@ One result per change, in order. In one local transaction, the client stores eve
 removes the batch:
 
 - `key`: the row's key on the server (server-assigned keys): move the local row and the unsent
-  changes of it to this key.
+  changes of it to this key, and the values of columns that refer to it (`foreignKeys`).
 - `row` (tables the device gets rows of): **the row as the device must hold it now**: store it (it
   carries the server's values where the server won, read-only columns, values the database filled
   in); `null`: delete the local row (it was deleted, is not one of the device's rows, or the insert

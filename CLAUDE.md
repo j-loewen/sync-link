@@ -42,6 +42,9 @@ packages/core/     pure sync logic shared by server and TS clients: column modes
 packages/dialects/ one adapter per target database type behind the `Dialect` interface (types.ts);
                    sqlite/ so far (tracking.ts = change tracking, write.ts = write sessions for pushes).
                    Tests run against samples/sample.sql
+clients/core/      @sync-link/client-core: SyncClient (the client contract, storage-agnostic), ClientStore
+                   interface (store.ts), httpTransport, MemoryStore; clients/node-sqlite/: SqliteStore.
+                   apps/server/test/client-e2e.test.ts runs the client against the server (docs/clients.md)
 samples/           sample.sql: sample business database (`npm run sample-db` creates it)
 ```
 
@@ -77,6 +80,9 @@ samples/           sample.sql: sample business database (`npm run sample-db` cre
   what makes a device load a table again is the table hash (`services/sync.ts`): anything that changes
   which rows or values a device holds must change the hash. Follow the client contract in docs/protocol.md.
   Recorded deletes are pruned only up to `_sl_meta.pruned_version`; a cursor below it means a full reload.
+- **The client contract lives in two places**: `clients/core` (the real client) and
+  `apps/server/test/fake-device.ts` (the server tests' device). A protocol change updates both and
+  docs/protocol.md; `client-e2e.test.ts` must keep passing with every store.
 - **A pushed change's result carries the row as the device must hold it**: whatever the server did
   (conflicts, read-only columns, defaults), the device converges without pulling its own changes.
   A batch is applied once (`_sl_batches`, same transaction); permissions always come from the latest

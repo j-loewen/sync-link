@@ -1,4 +1,4 @@
-import type { DbSchema, DeviceSchema, ProfileTable, PublishedSchema, PublishedTable, SchemaTable } from '@sync-link/protocol';
+import type { DbForeignKey, DbSchema, DeviceSchema, ProfileTable, PublishedSchema, PublishedTable, SchemaForeignKey, SchemaTable } from '@sync-link/protocol';
 import { acceptsFromClient, effectiveDirection } from './modes';
 import { isRequiredColumn } from './validate-profile';
 
@@ -10,6 +10,20 @@ const tableKey = (schema: string | null, name: string) => `${schema ?? ''}.${nam
  * against this database; anything it refers to that is missing throws.
  */
 export function buildPublishedSchema(tables: ProfileTable[], database: DbSchema): PublishedSchema {
+  const synced = new Map(tables.map((t) => [tableKey(t.schema, t.name), t]));
+  /** References between synchronized columns, in device names. */
+  const foreignKeys = (t: ProfileTable, fks: DbForeignKey[]): SchemaForeignKey[] => {
+    const names = new Map(t.columns.map((c) => [c.name, c.clientName]));
+    return fks.flatMap((fk) => {
+      const ref = synced.get(tableKey(fk.refSchema, fk.refTable));
+      if (!ref) return [];
+      const refNames = new Map(ref.columns.map((c) => [c.name, c.clientName]));
+      const columns = fk.columns.map((c) => names.get(c));
+      const refColumns = fk.refColumns.map((c) => refNames.get(c));
+      if (columns.some((c) => c === undefined) || refColumns.some((c) => c === undefined)) return [];
+      return [{ columns: columns as string[], refTable: ref.clientName, refColumns: refColumns as string[] }];
+    });
+  };
   return {
     tables: tables.map((t): PublishedTable => {
       const db = database.tables.find((d) => tableKey(d.schema, d.name) === tableKey(t.schema, t.name));
@@ -17,6 +31,7 @@ export function buildPublishedSchema(tables: ProfileTable[], database: DbSchema)
       const dbColumns = new Map(db.columns.map((c) => [c.name, c]));
       const deviceName = new Map(t.columns.map((c) => [c.name, c.clientName]));
       const pk = db.primaryKey.map((n) => dbColumns.get(n));
+      const fks = foreignKeys(t, db.foreignKeys);
       return {
         source: { schema: db.schema, name: db.name },
         name: t.clientName,
@@ -45,6 +60,7 @@ export function buildPublishedSchema(tables: ProfileTable[], database: DbSchema)
         filter: t.filter.trim(),
         insertDefaults: t.insertDefaults,
         conflictPolicy: t.conflictPolicy,
+        ...(fks.length > 0 && { foreignKeys: fks }),
       };
     }),
   };
@@ -58,6 +74,7 @@ export function toDeviceTable(t: PublishedTable): SchemaTable {
     primaryKey: t.primaryKey,
     serverAssignedKey: t.serverAssignedKey,
     columns: t.columns.map(({ name, type, nullable, required, direction }) => ({ name, type, nullable, required, direction })),
+    ...(t.foreignKeys && t.foreignKeys.length > 0 && { foreignKeys: t.foreignKeys }),
   };
 }
 

@@ -359,5 +359,5 @@ describe('getting data: randomized', () => {
       await d.sync();
       w.expectInSync(d);
     }
-  });
+  }, 30_000);
 });

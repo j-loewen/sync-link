@@ -1,0 +1,105 @@
+# Client libraries
+
+A client library keeps a local database on a device in sync with the server, following the
+[device protocol](protocol.md). The app reads its local tables and writes through the library, which
+records each change in an **outbox** and sends it with the next sync. Everything works offline;
+`sync()` catches up whenever the server is reachable.
+
+| Package | What it is |
+|---|---|
+| `@sync-link/client-core` (`clients/core`) | The client in TypeScript, independent of the local database: `SyncClient`, the `ClientStore` interface, an HTTP transport, and `MemoryStore` (in memory; for tests and as the reference for new stores). |
+| `@sync-link/client-node-sqlite` (`clients/node-sqlite`) | `SqliteStore`: the local database is a SQLite file (Node, Electron), through `better-sqlite3`. |
+
+## Using the TypeScript client
+
+```ts
+import { SyncClient, httpTransport } from '@sync-link/client-core';
+import { SqliteStore } from '@sync-link/client-node-sqlite';
+
+const store = new SqliteStore('field-service.db');
+const client = await SyncClient.open({
+  store,
+  transport: httpTransport('https://sync.example.com'), // the sync port (container port 3001)
+  deviceName: "Anna's tablet",
+  platform: 'windows',
+  clientVersion: '1.0.0',
+});
+
+if (!(await client.account())) await client.login('anna', password);
+await client.sync();
+
+// Read: ordinary tables with the device names of the profile.
+const customers = store.db.prepare('SELECT * FROM customers ORDER BY name').all();
+
+// Write through the client: the local table and the outbox change in one transaction.
+const customer = await client.insert('customers', { name: 'Corner Shop', region_id: 1 }); // id: -1 for now
+await client.update('customers', { id: 1 }, { email: 'office@bakery.example' });
+await client.delete('work_orders', { id: '6f1c2a7e-…' });
+await client.sync(); // the customer gets its final key; references to it (foreignKeys) follow
+```
+
+- **Values** are wire values (protocol.md, "Values"): `decimal` and big `int64` as strings, `bool` as
+  `true`/`false`, `binary` as base64. In SQLite, `bool` is stored as 0/1, `binary` as BLOB,
+  `decimal`, `date` and `datetime` as text.
+- **Local writes are checked before anything is stored** (`LocalWriteError`, `code`): tables and
+  columns that only come from the server (`not_writable`), key changes (`key_change`: delete and
+  insert instead), types and NULL (`invalid_value`), `required` columns, `row_exists`, `row_missing`.
+- **Temporary keys:** in tables whose key the server assigns (`serverAssignedKey`), leave the key out
+  of `insert`: the row gets -1, -2, ... (never used twice). After the sync it has its final key,
+  and so do columns of other tables that refer to it.
+- **Don't write synchronized tables with SQL**: such changes are not sent and are overwritten.
+  Tables of the app's own may live in the same file (not starting with `_sl_`).
+- Tables of direction `clientToServer` keep the rows inserted on the device; the server sends none.
+
+### sync()
+
+One run: handshake, push the outbox, apply schema changes, load the tables the server lists, pull.
+Every step that stores something is one local transaction, so a killed app or a lost connection
+loses nothing: the next `sync()` continues. A batch whose answer was lost is sent again with the
+same id and applied once.
+
+While a run is going on, further `sync()` calls wait for it and share one more run after it.
+`sync()` resolves to a report: `pushed`, `outcomes` (conflicts and refused changes, with the server's
+reason), `loaded` tables, `pulled` changes, `changedTables`, `profile`, `reset`.
+
+Failures reject with a `SyncError`:
+
+| `code` / property | Meaning | What the app does |
+|---|---|---|
+| `offline`, `temporary` | Server or its database not reachable | Try again later; nothing is lost |
+| `invalid_token`, `signedOut` | The admin revoked the device (or it signed in elsewhere) | Ask the user to sign in again (`login`); unsent changes stay |
+| `device_blocked`, `user_disabled`, `stopped` | The admin stopped the device or user | Tell the user; syncing again does not help |
+| `not_signed_in` | No token yet | `login()` |
+| `pending_changes` (from `login`) | Another user signs in while the last one's changes are unsent | Sign in as the last user and sync first |
+
+A different user signing in gets an empty device: the last user's tables are dropped.
+
+`client.subscribe(listener)` reports `syncing`, `synced` (with the report), `error` and `schema`
+(the tables changed: refresh views).
+
+## What the client stores
+
+| Where | What |
+|---|---|
+| Synchronized tables | The device's rows, named as in the profile. Every column but the key allows NULL. |
+| `_sl_meta` | Device id, device token, user, schema version, cursor, table hashes, the batch being sent, the next temporary key |
+| `_sl_outbox` | Local changes in order: `seq`, the batch they are being sent in, table, row id, the change (JSON) |
+
+## Writing a store for another database
+
+Implement `ClientStore` (`clients/core/src/store.ts`): a transaction, key-value meta, the outbox,
+row reads and writes by key, and one method that applies a schema operation to real tables.
+`MemoryStore` is the simplest complete example; `SqliteStore` shows type mapping and table
+rebuilds. The sync logic (bases, unsent columns, temporary keys) stays in `SyncClient`.
+
+## Testing
+
+- `clients/core/test`: the client against a scripted server (bases, folding into unsent inserts,
+  schema operations that do not fit).
+- `clients/node-sqlite/test`: types and schema operations on real SQLite tables.
+- `apps/server/test/client-e2e.test.ts`: the client against the real server over a network that
+  loses requests and responses, once with each store: offline edits, temporary keys, conflicts,
+  interrupted loads, a new profile version with renames, a revoked token, another user.
+
+A client library in another language follows [protocol.md](protocol.md) and is checked against
+`packages/protocol/fixtures/*.json`.
