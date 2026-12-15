@@ -6,6 +6,7 @@ import { runCli } from '../src/cli';
 import { loadConfig } from '../src/config';
 import { openConfigDb } from '../src/db';
 import { buildAdminApp } from '../src/admin-app';
+import { LiveHub } from '../src/live/hub';
 import { createLogger } from '../src/logger';
 import { TargetDb } from '../src/target/target-db';
 import { client } from './helpers';
@@ -23,6 +24,13 @@ function fileConfig() {
   return loadConfig({ DATA_DIR: dir, LOG_LEVEL: 'silent' });
 }
 
+/** The admin app without a target database. */
+function adminApp(config: ReturnType<typeof loadConfig>, db: ReturnType<typeof openConfigDb>) {
+  const log = createLogger(config);
+  const target = new TargetDb(undefined, log);
+  return buildAdminApp(config, db, target, log, new LiveHub(db, target, log, { pollMs: 1000 }));
+}
+
 describe('cli', () => {
   it('does nothing without a command', async () => {
     expect(await runCli([], fileConfig())).toBe(false);
@@ -31,7 +39,7 @@ describe('cli', () => {
   it('resets the admin password and signs out its sessions', async () => {
     const config = fileConfig();
     let db = openConfigDb(config.configDbPath);
-    let admin = await buildAdminApp(config, db, new TargetDb(undefined, createLogger(config)), createLogger(config));
+    let admin = await adminApp(config, db);
     const browser = client(admin);
     await browser.setup('admin', 'old-password');
     await admin.close();
@@ -43,7 +51,7 @@ describe('cli', () => {
     expect(password).toBeTruthy();
 
     db = openConfigDb(config.configDbPath);
-    admin = await buildAdminApp(config, db, new TargetDb(undefined, createLogger(config)), createLogger(config));
+    admin = await adminApp(config, db);
     const oldSession = await admin.inject({ method: 'GET', url: '/api/auth/me', headers: { cookie: browser.cookie() } });
     expect(oldSession.statusCode).toBe(401);
     expect((await client(admin).login('admin', 'old-password')).statusCode).toBe(401);

@@ -3,12 +3,13 @@ import { deviceLoginSchema, type DeviceLoginResult, type DeviceMe } from '@sync-
 import type { Db } from '../../db';
 import { DUMMY_HASH, verifyPassword } from '../../auth/password';
 import { forbidden, parse, unauthorized } from '../../lib/errors';
+import type { LiveHub } from '../../live/hub';
 import { requireDevice } from '../../plugins/device-auth';
 import { deleteDevice, signInDevice } from '../../services/devices';
 import { findSyncUserByUsername } from '../../services/sync-users';
 
 /** Device sign-in on the sync port. */
-export async function syncAuthRoutes(app: FastifyInstance, { db }: { db: Db }) {
+export async function syncAuthRoutes(app: FastifyInstance, { db, live }: { db: Db; live: LiveHub }) {
   app.post(
     '/sync/v1/login',
     {
@@ -41,6 +42,8 @@ export async function syncAuthRoutes(app: FastifyInstance, { db }: { db: Db }) {
         ip: req.ip,
       });
       req.log.info({ username: user.username, device: device.name }, 'device signed in');
+      // A live connection with the old token ends.
+      live.recheck();
       return {
         token,
         device: { id: device.id, name: device.name },
@@ -58,6 +61,7 @@ export async function syncAuthRoutes(app: FastifyInstance, { db }: { db: Db }) {
   app.post('/sync/v1/logout', async (req, reply) => {
     const { device } = requireDevice(db, req);
     deleteDevice(db, device.id);
+    live.recheck();
     return reply.code(204).send();
   });
 }

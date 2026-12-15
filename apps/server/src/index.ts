@@ -6,6 +6,7 @@ import { runCli } from './cli';
 import { loadConfig } from './config';
 import { checkDataDir } from './data-dir';
 import { openConfigDb } from './db';
+import { LiveHub } from './live/hub';
 import { buildSyncApp } from './sync-app';
 import { TargetDb } from './target/target-db';
 import { createLogger } from './logger';
@@ -27,8 +28,9 @@ try {
 const db = openConfigDb(config.configDbPath);
 const log = createLogger(config);
 const target = new TargetDb(config.targetDb, log);
-const admin = await buildAdminApp(config, db, target, log);
-const sync = await buildSyncApp(config, db, target, log);
+const live = new LiveHub(db, target, log, { pollMs: config.livePollMs });
+const admin = await buildAdminApp(config, db, target, log, live);
+const sync = await buildSyncApp(config, db, target, log, live);
 
 let closing = false;
 async function shutdown(signal: string) {

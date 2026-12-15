@@ -342,3 +342,23 @@ describe('sqlite: reading for devices', () => {
     expect(changes[0]?.origin).toBe('device-uuid');
   });
 });
+
+describe('sqlite: what changed, for live notifications', () => {
+  it('reports the counter and the tables changed after a version, with their origins', async () => {
+    const { d, app } = await setUp();
+    expect(await d.changedSince(0)).toEqual({ version: null, installationId: null, tables: [] });
+    await d.installTracking({ schema: null, name: 'customers' });
+    await d.installTracking({ schema: null, name: 'regions' }); // version 2
+    const start = await d.changedSince(2);
+    expect(start).toEqual({ version: 2, installationId: expect.any(String), tables: [] });
+
+    app.prepare(`UPDATE customers SET name = 'x' WHERE id = 1`).run();
+    await d.withOrigin('device-1', (db) => db.prepare(`UPDATE customers SET name = 'y' WHERE id = 2`).run());
+    app.prepare(`UPDATE products SET stock = 1`).run(); // not tracked
+    const changed = await d.changedSince(2);
+    expect(changed.version).toBe(4);
+    expect(changed.tables).toEqual([{ table: { schema: null, name: 'customers' }, origins: expect.arrayContaining([null, 'device-1']) }]);
+    expect((await d.changedSince(3)).tables).toEqual([{ table: { schema: null, name: 'customers' }, origins: ['device-1'] }]);
+    expect((await d.changedSince(4)).tables).toEqual([]);
+  });
+});

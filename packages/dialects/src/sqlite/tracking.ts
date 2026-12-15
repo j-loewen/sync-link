@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import type { TrackedTableInfo, TrackingInfo, TrackingState } from '@sync-link/protocol';
-import { DialectError, META_PREFIX, type TableRef } from '../types';
+import { DialectError, META_PREFIX, type ChangeSummary, type TableRef } from '../types';
 
 /**
  * Change tracking in a SQLite database that other applications write to.
@@ -216,6 +216,23 @@ export function trackingStatus(db: Database.Database): TrackingInfo {
   });
 
   return { installed: true, installationId: meta.get('installation_id') ?? null, version: version ?? null, objectsVersion, problem, tables };
+}
+
+/** The counter, and which tracked tables changed after a version by whom (at most 100 origins per table). */
+export function changedSince(db: Database.Database, after: number): ChangeSummary {
+  if (!exists(db, 'table', '_sl_state') || !exists(db, 'table', '_sl_meta')) return { version: null, installationId: null, tables: [] };
+  const version = (db.prepare('SELECT "version" FROM "_sl_state" WHERE "id" = 1').pluck().get() as number | undefined) ?? null;
+  const installationId = (db.prepare(`SELECT "value" FROM "_sl_meta" WHERE "key" = 'installation_id'`).pluck().get() as string | undefined) ?? null;
+  const tables: ChangeSummary['tables'] = [];
+  if (version !== null && version > after && exists(db, 'table', '_sl_tables')) {
+    for (const r of db.prepare('SELECT "table_name", "track_key" FROM "_sl_tables"').all() as { table_name: string; track_key: string }[]) {
+      const track = names(r.track_key).track;
+      if (!exists(db, 'table', track)) continue;
+      const origins = db.prepare(`SELECT DISTINCT "_sl_origin" FROM ${quote(track)} WHERE "_sl_version" > ? LIMIT 100`).pluck().all(after) as (string | null)[];
+      if (origins.length > 0) tables.push({ table: { schema: null, name: r.table_name }, origins });
+    }
+  }
+  return { version, installationId, tables };
 }
 
 /**

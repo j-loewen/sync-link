@@ -99,17 +99,23 @@ export interface AuthenticatedDevice {
 /** How often "last seen" is written at most (it is checked on every request). */
 const LAST_SEEN_INTERVAL_MS = 60_000;
 
-/** The device a token belongs to; throws 401/403 when it may not sync. */
-export function authenticateDevice(db: Db, token: string, ip: string): AuthenticatedDevice {
+/** The device a token (by its hash) belongs to; throws 401/403 when it may not sync. Changes nothing. */
+export function deviceByTokenHash(db: Db, tokenHash: string): AuthenticatedDevice {
   const row = db
     .select({ device: devices, user: syncUsers })
     .from(devices)
     .innerJoin(syncUsers, eq(syncUsers.id, devices.userId))
-    .where(eq(devices.tokenHash, hashToken(token)))
+    .where(eq(devices.tokenHash, tokenHash))
     .get();
   if (!row) throw unauthorized('Unknown or revoked device token; sign in again', 'invalid_token');
   if (row.device.blocked) throw forbidden('This device is blocked', 'device_blocked');
   if (!row.user.enabled) throw forbidden('This user is disabled', 'user_disabled');
+  return row;
+}
+
+/** The device a token belongs to; throws 401/403 when it may not sync. Notes when it was last seen. */
+export function authenticateDevice(db: Db, token: string, ip: string): AuthenticatedDevice {
+  const row = deviceByTokenHash(db, hashToken(token));
   const now = Date.now();
   if (!row.device.lastSeenAt || now - row.device.lastSeenAt.getTime() > LAST_SEEN_INTERVAL_MS || row.device.lastIp !== ip) {
     db.update(devices).set({ lastSeenAt: new Date(now), lastIp: ip }).where(eq(devices.id, row.device.id)).run();

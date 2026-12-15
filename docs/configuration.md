@@ -18,6 +18,7 @@ All settings are environment variables. With Docker Compose they go in `.env` ne
 | `SESSION_DAYS` | `7` | Admin web UI sign-in lifetime in days; extended while in use. |
 | `COOKIE_SECURE` | `false` | `true` when the admin web UI is served over https (marks the session cookie Secure). |
 | `TRUST_PROXY` | `false` | `true` behind a reverse proxy, so client IPs are correct. |
+| `LIVE_POLL_SECONDS` | `2` | While devices are connected live: how often the server checks the database for new changes (one small query), in seconds (0.1–300). Devices are told within about this time. |
 | `LOG_LEVEL` | `info` | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`. |
 | `TZ` | `UTC` | Time zone of log timestamps. |
 

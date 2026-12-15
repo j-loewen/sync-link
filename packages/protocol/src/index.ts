@@ -14,4 +14,5 @@ export * from './profile';
 export * from './schema';
 export * from './sync-auth';
 export * from './sync-data';
+export * from './sync-live';
 export * from './sync-push';

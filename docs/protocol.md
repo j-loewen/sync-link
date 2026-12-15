@@ -8,7 +8,8 @@ The protocol may only grow: old clients meet new servers and the other way round
 
 ## Transport
 
-HTTP + JSON on the sync port (container port 3001). Errors have the shape
+HTTP + JSON on the sync port (container port 3001), plus an optional WebSocket that tells devices
+when to sync ([Live notifications](#live-notifications)). Errors have the shape
 `{ "error": "<code>", "message": "<English text>", "details"?: ... }`.
 
 ## GET /sync/health
@@ -375,3 +376,56 @@ refused change does not stop the others).
 | 409 | `handshake_required` | Handshake again, then push the same batch again |
 | 503 | `db_unavailable`, `profile_broken` | Try again later, with the same batch |
 
+
+## Live notifications
+
+Optional. While a device is online it can keep a WebSocket open to be told when to sync, instead of
+asking every few minutes. Messages are only a hint: the data still comes by the
+[client contract](#the-client-contract). A missed message costs time but not data. A client
+without live support simply syncs on a timer.
+
+### GET /sync/v1/live (WebSocket)
+
+On the sync port, `ws://` or `wss://` like the other endpoints. To sign in, use either way:
+
+- `Authorization: Bearer <token>` with the upgrade request, or
+- as the first message `{ "type": "auth", "token": "<token>" }`, within 10 seconds. Browsers
+  (Cordova) cannot send headers with a WebSocket.
+
+Messages are JSON text frames.
+
+| From | Message | Meaning |
+|---|---|---|
+| server | `{ "type": "hello", "serverTime": "<ISO>", "protocolVersion": 1 }` | Signed in. **Sync now**: changes made while the device was not connected were not announced. |
+| server | `{ "type": "sync", "reason": "changes" }` | Rows of the device's tables were changed by someone else (another application, another device, the admin). |
+| server | `{ "type": "sync", "reason": "profile" }` | What the device gets changed: a new profile version, the user's values or profile, change tracking. |
+| client | `{ "type": "ping" }` | Answered with `{ "type": "pong" }`. Use it to notice a dead connection where WebSocket pings are not visible (browsers). |
+
+In both `sync` cases the client runs a normal sync (handshake, push, pull). If a sync is already
+running, run one more after it: don't run two at once. Notifications go to the device's tables as a
+whole, without its filter, so a `sync` can find nothing new. A device is not told about its own
+pushes.
+
+The server sends WebSocket pings every 30 seconds and drops connections that do not answer. Each
+device has one connection: a new one replaces the old one.
+
+### Close codes
+
+The close reason carries the error code (e.g. `device_blocked`).
+
+| Code | Reason | What the client does |
+|---|---|---|
+| 4401 | `invalid_token` | Unknown or revoked token, or the device signed in again. Do not reconnect with this token; sign in again ([Token errors](#token-errors-every-endpoint-except-login)). |
+| 4403 | `device_blocked`, `user_disabled` | Do not reconnect; tell the user. |
+| 4408 | `auth_timeout` | No `auth` message in time. Reconnect, and send it right away. |
+| 4409 | `replaced` | The device opened another connection. Do not reconnect from this one. |
+| 4400 | `bad_message`, ... | A client bug. Reconnect with backoff. |
+| 1001 | `shutting_down` | The server stops. Reconnect with backoff. |
+| other / network | | Reconnect with backoff. |
+
+**Reconnect with backoff:** wait 1 s, then double the wait each time up to about 60 s, with some
+random jitter so devices do not all come back at once. Reset the wait after a `hello`. After each
+`hello` the client syncs, so nothing is lost while the device was away.
+
+Reverse proxies must pass WebSocket upgrades on `/sync/v1/live` (nginx: `proxy_http_version 1.1`
+and the `Upgrade`/`Connection` headers) and allow idle connections longer than the 30-second ping.

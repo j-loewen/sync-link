@@ -6,6 +6,7 @@ import {
   DialectError,
   META_PREFIX,
   type ChangeQuery,
+  type ChangeSummary,
   type Dialect,
   type PreviewQuery,
   type PreviewRows,
@@ -246,6 +247,10 @@ export class SqliteDialect implements Dialect {
 
   async session<T>(origin: string | null, work: (session: WriteSession) => Promise<T>): Promise<T> {
     return this.locked((db) => runSession(db, origin, work, (err) => explain(err, this.target)));
+  }
+
+  async changedSince(after: number): Promise<ChangeSummary> {
+    return this.locked((db) => this.guard(() => tracking.changedSince(db, after)));
   }
 
   async trackingStatus(): Promise<TrackingInfo> {

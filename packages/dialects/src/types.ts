@@ -131,6 +131,15 @@ export interface WriteSession {
   saveMappedKey(device: string, table: TableRef, temporary: string, key: string): Promise<void>;
 }
 
+/** What changed since a version, for telling connected devices (cheap enough to ask every few seconds). */
+export interface ChangeSummary {
+  /** The change counter; null when change tracking is not installed. */
+  version: number | null;
+  installationId: string | null;
+  /** Tracked tables with changes after the version asked for, and who made them (device ids; null: anyone else). */
+  tables: { table: TableRef; origins: (string | null)[] }[];
+}
+
 export interface PreviewQuery {
   table: TableRef;
   columns: string[];
@@ -190,6 +199,9 @@ export interface Dialect {
    * returns, rolls back when it throws.
    */
   session<T>(origin: string | null, work: (session: WriteSession) => Promise<T>): Promise<T>;
+
+  /** The change counter and the tables changed after `after`. Never changes anything. */
+  changedSince(after: number): Promise<ChangeSummary>;
 
   /** sync-link's change tracking objects and their state. Never changes anything. */
   trackingStatus(): Promise<TrackingInfo>;

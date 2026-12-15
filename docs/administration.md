@@ -8,7 +8,8 @@ That account is the only one that can use the web UI; the setup page closes for 
 
 Do this right after starting the container: until then, anyone who can reach the admin port could
 create the admin account. Keep the admin port off the public internet (firewall, VPN or a reverse
-proxy with its own sign-in); only the sync port needs to be reachable by devices.
+proxy with its own sign-in); only the sync port needs to be reachable by devices. A reverse proxy in front of the sync port
+must pass WebSocket upgrades (devices keep a live connection open on `/sync/v1/live`).
 
 ## Signing in
 

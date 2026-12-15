@@ -142,7 +142,8 @@ last_seen, blocked) · profiles (draft JSON) · profile_versions (immutable publ
    below the cursor (database restored from a backup). Devices show their last sync and profile version.
 8. ✅ **Push and conflicts:** outbox batches, idempotency, 3-way merge, the policies, the manual conflict queue in the UI,
    identity-PK mapping, enforcement of directions and column modes.
-9. **Live notifications:** WebSocket, change poller, reconnect behaviour.
+9. ✅ **Live notifications:** WebSocket, change poller, reconnect behaviour. Admin changes (publish, users, variables,
+   tracking) notify devices right away; blocked, revoked and disabled devices are disconnected.
 10. **External user source and monitoring:** users from a DB query, sync log, device status, error views,
     pruning old "deleted" rows of the tracking tables once every device has seen them. Maybe: tables a filter
     depends on (subqueries), so a change there loads the dependent table again on the devices.

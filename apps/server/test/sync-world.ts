@@ -9,6 +9,7 @@ import { parseFilter, sendsToClient, templateValues, toWire } from '@sync-link/c
 import type { ProfileDto, ProfileTable, SyncUserDto, WireRow } from '@sync-link/protocol';
 import { syncUsers } from '../src/db/schema';
 import { latestVersion } from '../src/services/profiles';
+import type { LiveOptions } from '../src/live/hub';
 import { FakeDevice } from './fake-device';
 import { client, deviceClient, makeApps } from './helpers';
 
@@ -55,7 +56,7 @@ export const TRACKED = ['regions', 'customers', 'work_orders', 'products'];
 export type World = Awaited<ReturnType<typeof world>>;
 
 /** Server with the sample database, tracking, a published profile and the user anna (region 1). */
-export async function world({ tables = TABLES, tracked = TRACKED } = {}) {
+export async function world({ tables = TABLES, tracked = TRACKED, env = {} as Record<string, string>, live = {} as Partial<LiveOptions> } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sync-link-pull-'));
   cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'sample.db');
@@ -63,7 +64,7 @@ export async function world({ tables = TABLES, tracked = TRACKED } = {}) {
   init.exec(SAMPLE);
   init.close();
 
-  const apps = await makeApps({ DB_TYPE: 'sqlite', DB_FILE: file });
+  const apps = await makeApps({ DB_TYPE: 'sqlite', DB_FILE: file, ...env }, live);
   cleanups.push(apps.close);
   const browser = client(apps.admin);
   await browser.setup();

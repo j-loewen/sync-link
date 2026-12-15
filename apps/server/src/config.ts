@@ -30,6 +30,11 @@ export interface AppConfig {
   /** Built admin SPA to serve; undefined = API only (dev uses the Vite dev server). */
   webDist: string | undefined;
   logLevel: string;
+  /**
+   * How often the change counter is checked while devices are connected live, in ms
+   * (LIVE_POLL_SECONDS: seconds, decimals allowed, 0.1–300).
+   */
+  livePollMs: number;
 }
 
 function bool(value: string | undefined, fallback: boolean): boolean {
@@ -40,6 +45,14 @@ function bool(value: string | undefined, fallback: boolean): boolean {
 function int(value: string | undefined, fallback: number): number {
   const n = Number.parseInt(value ?? '', 10);
   return Number.isFinite(n) ? n : fallback;
+}
+
+function seconds(env: NodeJS.ProcessEnv, name: string, fallback: number, min: number, max: number): number {
+  const raw = env[name]?.trim();
+  if (!raw) return fallback * 1000;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < min || n > max) throw new Error(`${name} must be a number of seconds from ${min} to ${max}, got "${raw}"`);
+  return Math.round(n * 1000);
 }
 
 function port(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
@@ -82,5 +95,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     targetDb: targetDb(env),
     webDist: env.WEB_DIST,
     logLevel: env.LOG_LEVEL ?? 'info',
+    livePollMs: seconds(env, 'LIVE_POLL_SECONDS', 2, 0.1, 300),
   };
 }
