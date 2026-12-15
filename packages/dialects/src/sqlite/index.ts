@@ -15,8 +15,10 @@ import {
   type SqlFilter,
   type SqlValue,
   type TableRef,
+  type WriteSession,
 } from '../types';
 import * as tracking from './tracking';
+import { runSession } from './write';
 import { sqliteLogicalType } from './types';
 
 interface TableListRow {
@@ -62,6 +64,11 @@ interface IndexRow {
 export class SqliteDialect implements Dialect {
   readonly type = 'sqlite';
   private db: Database.Database | null = null;
+  /**
+   * One connection: while a write session waits (its methods are async), nothing else may use
+   * it, or it would read uncommitted rows or write inside the session's transaction.
+   */
+  private readonly lock = new Mutex();
 
   constructor(readonly target: string) {}
 
@@ -76,6 +83,9 @@ export class SqliteDialect implements Dialect {
       // Other applications write to the same file: wait for their locks instead of failing.
       // Nothing else is changed (journal mode etc. belong to the database's owner).
       db.pragma('busy_timeout = 5000');
+      // A setting of this connection only: the database's declared foreign keys (and their
+      // cascades) apply to the devices' writes too.
+      db.pragma('foreign_keys = ON');
       db.prepare('SELECT count(*) FROM sqlite_master').get();
       this.db = db;
     } catch (err) {
@@ -84,173 +94,193 @@ export class SqliteDialect implements Dialect {
     }
   }
 
+  /** Runs `fn` alone on the open connection. Never call a locked method from inside: it would wait forever. */
+  private locked<T>(fn: (db: Database.Database) => T | Promise<T>): Promise<T> {
+    return this.lock.run(async () => fn(await this.open()));
+  }
+
   private async open(): Promise<Database.Database> {
     await this.connect();
     return this.db!;
   }
 
   async ping(): Promise<{ version: string }> {
-    const db = await this.open();
-    try {
-      const row = db.prepare('SELECT sqlite_version() AS v').get() as { v: string };
-      return { version: `SQLite ${row.v}` };
-    } catch (err) {
-      // E.g. the file was replaced or deleted: open it again next time.
-      await this.close();
-      throw explain(err, this.target);
-    }
+    return this.locked(async (db) => {
+      try {
+        const row = db.prepare('SELECT sqlite_version() AS v').get() as { v: string };
+        return { version: `SQLite ${row.v}` };
+      } catch (err) {
+        // E.g. the file was replaced or deleted: open it again next time.
+        await this.close();
+        throw explain(err, this.target);
+      }
+    });
   }
 
   async introspect(): Promise<DbSchema> {
-    const db = await this.open();
-    const list = db.prepare(`SELECT schema, name, type, wr FROM pragma_table_list WHERE schema = 'main' ORDER BY name`).all() as TableListRow[];
-    const tables = list.filter((t) => t.type === 'table' && !t.name.startsWith('sqlite_') && !t.name.startsWith(META_PREFIX));
-    // Implicit foreign key targets refer to the parent's primary key.
-    const primaryKeys = new Map<string, string[]>();
-    const raw = tables.map((t) => {
-      const columns = db.prepare('SELECT * FROM pragma_table_xinfo(?) ORDER BY cid').all(t.name) as ColumnRow[];
-      const primaryKey = columns.filter((c) => c.pk > 0).sort((a, b) => a.pk - b.pk).map((c) => c.name);
-      primaryKeys.set(t.name, primaryKey);
-      return { t, columns, primaryKey };
+    return this.locked(async (db) => {
+      const list = db.prepare(`SELECT schema, name, type, wr FROM pragma_table_list WHERE schema = 'main' ORDER BY name`).all() as TableListRow[];
+      const tables = list.filter((t) => t.type === 'table' && !t.name.startsWith('sqlite_') && !t.name.startsWith(META_PREFIX));
+      // Implicit foreign key targets refer to the parent's primary key.
+      const primaryKeys = new Map<string, string[]>();
+      const raw = tables.map((t) => {
+        const columns = db.prepare('SELECT * FROM pragma_table_xinfo(?) ORDER BY cid').all(t.name) as ColumnRow[];
+        const primaryKey = columns.filter((c) => c.pk > 0).sort((a, b) => a.pk - b.pk).map((c) => c.name);
+        primaryKeys.set(t.name, primaryKey);
+        return { t, columns, primaryKey };
+      });
+      return {
+        tables: raw.map(({ t, columns, primaryKey }): DbTable => {
+          // A single INTEGER PRIMARY KEY column of a rowid table is the rowid: SQLite assigns it.
+          const rowidAlias =
+            !t.wr && primaryKey.length === 1 ? columns.find((c) => c.name === primaryKey[0] && c.type.trim().toUpperCase() === 'INTEGER') : undefined;
+          return {
+            schema: null,
+            name: t.name,
+            columns: columns
+              .filter((c) => c.hidden !== 1)
+              .map(
+                (c): DbColumn => ({
+                  name: c.name,
+                  nativeType: c.type,
+                  type: sqliteLogicalType(c.type),
+                  // SQLite lets primary key columns of rowid tables hold NULL unless declared NOT NULL; the rowid never is.
+                  nullable: c.notnull === 0 && c !== rowidAlias,
+                  default: c.dflt_value,
+                  autoIncrement: c === rowidAlias,
+                  generated: c.hidden === 2 || c.hidden === 3,
+                }),
+              ),
+            primaryKey,
+            foreignKeys: foreignKeys(db, t.name, primaryKeys),
+            uniqueKeys: uniqueKeys(db, t.name),
+          };
+        }),
+      };
     });
-    return {
-      tables: raw.map(({ t, columns, primaryKey }): DbTable => {
-        // A single INTEGER PRIMARY KEY column of a rowid table is the rowid: SQLite assigns it.
-        const rowidAlias =
-          !t.wr && primaryKey.length === 1 ? columns.find((c) => c.name === primaryKey[0] && c.type.trim().toUpperCase() === 'INTEGER') : undefined;
-        return {
-          schema: null,
-          name: t.name,
-          columns: columns
-            .filter((c) => c.hidden !== 1)
-            .map(
-              (c): DbColumn => ({
-                name: c.name,
-                nativeType: c.type,
-                type: sqliteLogicalType(c.type),
-                // SQLite lets primary key columns of rowid tables hold NULL unless declared NOT NULL; the rowid never is.
-                nullable: c.notnull === 0 && c !== rowidAlias,
-                default: c.dflt_value,
-                autoIncrement: c === rowidAlias,
-                generated: c.hidden === 2 || c.hidden === 3,
-              }),
-            ),
-          primaryKey,
-          foreignKeys: foreignKeys(db, t.name, primaryKeys),
-          uniqueKeys: uniqueKeys(db, t.name),
-        };
-      }),
-    };
   }
 
   async checkFilter(table: TableRef, filter: SqlFilter): Promise<string | null> {
-    const db = await this.open();
-    try {
-      // Runs it (LIMIT 0 reads no rows): binding finds placeholders the admin wrote themselves.
-      this.read(() => readOnly(db.prepare(`SELECT 1 FROM ${tableName(table)} WHERE ${condition(filter)} LIMIT 0`)).get(...params(filter)));
-      return null;
-    } catch (err) {
-      if (err instanceof DialectError && err.code === 'filter_invalid') return err.message;
-      throw err;
-    }
+    return this.locked(async (db) => {
+      try {
+        // Runs it (LIMIT 0 reads no rows): binding finds placeholders the admin wrote themselves.
+        this.read(() => readOnly(db.prepare(`SELECT 1 FROM ${tableName(table)} WHERE ${condition(filter)} LIMIT 0`)).get(...params(filter)));
+        return null;
+      } catch (err) {
+        if (err instanceof DialectError && err.code === 'filter_invalid') return err.message;
+        throw err;
+      }
+    });
   }
 
   async previewRows({ table, columns, orderBy, filter, limit }: PreviewQuery): Promise<PreviewRows> {
-    const db = await this.open();
-    const from = tableName(table);
-    const where = filter ? ` WHERE ${condition(filter)}` : '';
-    const values = filter ? params(filter) : [];
-    const order = orderBy.length > 0 ? ` ORDER BY ${orderBy.map(quote).join(', ')}` : '';
-    return this.read(() => {
-      const rows = readOnly(db.prepare(`SELECT ${columns.map(quote).join(', ')} FROM ${from}${where}${order} LIMIT ?`))
-        .raw(true)
-        .all(...values, limit) as unknown[][];
-      const matching = readOnly(db.prepare(`SELECT count(*) FROM ${from}${where}`)).pluck().get(...values) as number;
-      const total = filter ? (db.prepare(`SELECT count(*) FROM ${from}`).pluck().get() as number) : matching;
-      return { rows, matching, total };
+    return this.locked(async (db) => {
+      const from = tableName(table);
+      const where = filter ? ` WHERE ${condition(filter)}` : '';
+      const values = filter ? params(filter) : [];
+      const order = orderBy.length > 0 ? ` ORDER BY ${orderBy.map(quote).join(', ')}` : '';
+      return this.read(() => {
+        const rows = readOnly(db.prepare(`SELECT ${columns.map(quote).join(', ')} FROM ${from}${where}${order} LIMIT ?`))
+          .raw(true)
+          .all(...values, limit) as unknown[][];
+        const matching = readOnly(db.prepare(`SELECT count(*) FROM ${from}${where}`)).pluck().get(...values) as number;
+        const total = filter ? (db.prepare(`SELECT count(*) FROM ${from}`).pluck().get() as number) : matching;
+        return { rows, matching, total };
+      });
     });
   }
 
   async snapshotRows({ table, columns, key, after, filter, limit }: SnapshotQuery): Promise<unknown[][]> {
-    const db = await this.open();
-    const where = [filter ? condition(filter) : null, after ? `(${key.map(quote).join(', ')}) > (${key.map(() => '?').join(', ')})` : null].filter((w) => w !== null);
-    const sql =
-      `SELECT ${columns.map(quote).join(', ')} FROM ${tableName(table)}` +
-      (where.length > 0 ? ` WHERE ${where.join(' AND ')}` : '') +
-      ` ORDER BY ${key.map(quote).join(', ')} LIMIT ?`;
-    return this.read(() =>
-      readOnly(db.prepare(sql))
-        .raw(true)
-        .safeIntegers(true)
-        .all(...(filter ? params(filter) : []), ...bind(after ?? []), limit) as unknown[][],
-    );
+    return this.locked(async (db) => {
+      const where = [filter ? condition(filter) : null, after ? `(${key.map(quote).join(', ')}) > (${key.map(() => '?').join(', ')})` : null].filter((w) => w !== null);
+      const sql =
+        `SELECT ${columns.map(quote).join(', ')} FROM ${tableName(table)}` +
+        (where.length > 0 ? ` WHERE ${where.join(' AND ')}` : '') +
+        ` ORDER BY ${key.map(quote).join(', ')} LIMIT ?`;
+      return this.read(() =>
+        readOnly(db.prepare(sql))
+          .raw(true)
+          .safeIntegers(true)
+          .all(...(filter ? params(filter) : []), ...bind(after ?? []), limit) as unknown[][],
+      );
+    });
   }
 
   async readChanges(tables: ChangeQuery[], after: number, limit: number): Promise<RecordedChanges> {
-    const db = await this.open();
-    return this.read(() =>
-      db.transaction(() => {
-        const found: RecordedChange[] = [];
-        let full = false;
-        const registered = db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '_sl_tables'`).get() !== undefined;
-        tables.forEach((q, index) => {
-          const trackKey = registered ? (db.prepare('SELECT "track_key" FROM "_sl_tables" WHERE "table_name" = ?').pluck().get(q.table.name) as string | undefined) : undefined;
-          if (trackKey === undefined) return;
-          const track = quote(`${META_PREFIX}track_${trackKey}`);
-          const k = q.key.length;
-          const match = q.filter ? `CASE WHEN ${condition(q.filter)} THEN 1 ELSE 0 END` : '1';
-          // The filter runs on the table alone (a subquery), so its column names stay unambiguous.
-          const sql =
-            `SELECT tr."_sl_version", tr."_sl_origin", ${q.key.map((c) => `tr.${quote(c)}`).join(', ')}, d."_sl_match", ${q.columns.map((_, i) => `d."c${i}"`).join(', ')} ` +
-            `FROM ${track} tr LEFT JOIN (SELECT ${q.columns.map((c, i) => `${quote(c)} AS "c${i}"`).join(', ')}, ` +
-            `${q.key.map((c, i) => `${quote(c)} AS "k${i}"`).join(', ')}, ${match} AS "_sl_match" FROM ${tableName(q.table)}) d ` +
-            `ON ${q.key.map((c, i) => `d."k${i}" IS tr.${quote(c)}`).join(' AND ')} ` +
-            `WHERE tr."_sl_version" > ? ORDER BY tr."_sl_version" LIMIT ?`;
-          const rows = readOnly(db.prepare(sql))
-            .raw(true)
-            .safeIntegers(true)
-            .all(...(q.filter ? params(q.filter) : []), after, limit) as unknown[][];
-          if (rows.length === limit) full = true;
-          for (const r of rows) {
-            const matches = r[2 + k] !== null && Number(r[2 + k]) === 1;
-            found.push({ table: index, version: Number(r[0]), origin: (r[1] as string | null) ?? null, key: r.slice(2, 2 + k), row: matches ? r.slice(3 + k) : null });
-          }
-        });
-        found.sort((a, b) => a.version - b.version);
-        const changes = found.slice(0, limit);
-        return { changes, cursor: changes.at(-1)?.version ?? after, more: found.length > limit || full };
-      })(),
-    );
+    return this.locked(async (db) => {
+      return this.read(() =>
+        db.transaction(() => {
+          const found: RecordedChange[] = [];
+          let full = false;
+          const registered = db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '_sl_tables'`).get() !== undefined;
+          tables.forEach((q, index) => {
+            const trackKey = registered ? (db.prepare('SELECT "track_key" FROM "_sl_tables" WHERE "table_name" = ?').pluck().get(q.table.name) as string | undefined) : undefined;
+            if (trackKey === undefined) return;
+            const track = quote(`${META_PREFIX}track_${trackKey}`);
+            const k = q.key.length;
+            const match = q.filter ? `CASE WHEN ${condition(q.filter)} THEN 1 ELSE 0 END` : '1';
+            // The filter runs on the table alone (a subquery), so its column names stay unambiguous.
+            const sql =
+              `SELECT tr."_sl_version", tr."_sl_origin", ${q.key.map((c) => `tr.${quote(c)}`).join(', ')}, d."_sl_match", ${q.columns.map((_, i) => `d."c${i}"`).join(', ')} ` +
+              `FROM ${track} tr LEFT JOIN (SELECT ${q.columns.map((c, i) => `${quote(c)} AS "c${i}"`).join(', ')}, ` +
+              `${q.key.map((c, i) => `${quote(c)} AS "k${i}"`).join(', ')}, ${match} AS "_sl_match" FROM ${tableName(q.table)}) d ` +
+              `ON ${q.key.map((c, i) => `d."k${i}" IS tr.${quote(c)}`).join(' AND ')} ` +
+              `WHERE tr."_sl_version" > ? ORDER BY tr."_sl_version" LIMIT ?`;
+            const rows = readOnly(db.prepare(sql))
+              .raw(true)
+              .safeIntegers(true)
+              .all(...(q.filter ? params(q.filter) : []), after, limit) as unknown[][];
+            if (rows.length === limit) full = true;
+            for (const r of rows) {
+              const matches = r[2 + k] !== null && Number(r[2 + k]) === 1;
+              found.push({ table: index, version: Number(r[0]), origin: (r[1] as string | null) ?? null, key: r.slice(2, 2 + k), row: matches ? r.slice(3 + k) : null });
+            }
+          });
+          found.sort((a, b) => a.version - b.version);
+          const changes = found.slice(0, limit);
+          return { changes, cursor: changes.at(-1)?.version ?? after, more: found.length > limit || full };
+        })(),
+      );
+    });
+  }
+
+  async session<T>(origin: string | null, work: (session: WriteSession) => Promise<T>): Promise<T> {
+    return this.locked((db) => runSession(db, origin, work, (err) => explain(err, this.target)));
   }
 
   async trackingStatus(): Promise<TrackingInfo> {
-    const db = await this.open();
-    return this.write(() => tracking.trackingStatus(db));
+    return this.locked(async (db) => {
+      return this.guard(() => tracking.trackingStatus(db));
+    });
   }
 
   async installTracking(table: TableRef): Promise<void> {
-    const db = await this.open();
-    this.write(() => tracking.installTracking(db, table));
+    return this.locked(async (db) => {
+      this.guard(() => tracking.installTracking(db, table));
+    });
   }
 
   async uninstallTracking(table: TableRef): Promise<void> {
-    const db = await this.open();
-    this.write(() => tracking.uninstallTracking(db, table));
+    return this.locked(async (db) => {
+      this.guard(() => tracking.uninstallTracking(db, table));
+    });
   }
 
   async removeTracking(): Promise<void> {
-    const db = await this.open();
-    this.write(() => tracking.removeTracking(db));
+    return this.locked(async (db) => {
+      this.guard(() => tracking.removeTracking(db));
+    });
   }
 
   /** Runs `work` in one write transaction recorded as changes of this origin (a device id). */
   async withOrigin<T>(origin: string, work: (db: Database.Database) => T): Promise<T> {
-    const db = await this.open();
-    return this.write(() => tracking.withOrigin(db, origin, () => work(db)));
+    return this.locked(async (db) => {
+      return this.guard(() => tracking.withOrigin(db, origin, () => work(db)));
+    });
   }
 
   /** Database errors as DialectError (busy, read-only file, ...); DialectErrors pass. */
-  private write<T>(fn: () => T): T {
+  private guard<T>(fn: () => T): T {
     try {
       return fn();
     } catch (err) {
@@ -278,6 +308,16 @@ export class SqliteDialect implements Dialect {
   async close(): Promise<void> {
     this.db?.close();
     this.db = null;
+  }
+}
+
+/** Runs functions one after another. */
+class Mutex {
+  private tail: Promise<unknown> = Promise.resolve();
+  run<T>(fn: () => Promise<T>): Promise<T> {
+    const result = this.tail.then(fn);
+    this.tail = result.catch(() => undefined);
+    return result;
   }
 }
 

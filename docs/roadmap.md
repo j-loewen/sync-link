@@ -140,7 +140,7 @@ last_seen, blocked) · profiles (draft JSON) · profile_versions (immutable publ
    deletes. Tests use a scripted fake device. A table is loaded again when its hash changes (filter, the user's
    values in it, columns, tracking `sinceVersion`), everything when the installation id changed or the counter is
    below the cursor (database restored from a backup). Devices show their last sync and profile version.
-8. **Push and conflicts:** outbox batches, idempotency, 3-way merge, the policies, the manual conflict queue in the UI,
+8. ✅ **Push and conflicts:** outbox batches, idempotency, 3-way merge, the policies, the manual conflict queue in the UI,
    identity-PK mapping, enforcement of directions and column modes.
 9. **Live notifications:** WebSocket, change poller, reconnect behaviour.
 10. **External user source and monitoring:** users from a DB query, sync log, device status, error views,
@@ -154,7 +154,9 @@ last_seen, blocked) · profiles (draft JSON) · profile_versions (immutable publ
 15. **First client (for testing on Windows):** `client-core-ts` (storage-agnostic: outbox, cursor, schema
     applier, read-only column guard) + `client-node-sqlite`, and a small demo CLI. End-to-end tests of offline edits,
     a network cut mid-batch, retries and conflicts. You can also do this right after step 10 if you'd rather test
-    with a real client earlier.
+    with a real client earlier. The device schema will need the references between synchronized tables, so a
+    client can move its local foreign key values from a temporary key to the server's (the server already maps
+    them in pushed changes).
 16. **Later:** Cordova plugin (reuses the TS core), .NET core + SQLite / MSSQL libraries (a port that follows
     `docs/protocol.md` and is checked against the shared JSON fixtures).
 

@@ -85,6 +85,8 @@ export interface PublishedTable extends Omit<SchemaTable, 'columns'> {
   filter: string;
   /** Server column → value for rows inserted on a device. */
   insertDefaults: Record<string, string>;
+  /** The table's policy: for a device's delete of a row the server changed. Missing in versions published before it existed. */
+  conflictPolicy?: ConflictPolicy;
 }
 
 /** A published version of a profile: frozen, so devices can be moved from one version to the next. */

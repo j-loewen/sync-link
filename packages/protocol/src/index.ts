@@ -4,6 +4,7 @@
  * meet new servers and the other way round. docs/protocol.md describes it language-neutrally.
  */
 export * from './admin-auth';
+export * from './admin-conflicts';
 export * from './admin-database';
 export * from './admin-tracking';
 export * from './admin-users';
@@ -13,3 +14,4 @@ export * from './profile';
 export * from './schema';
 export * from './sync-auth';
 export * from './sync-data';
+export * from './sync-push';

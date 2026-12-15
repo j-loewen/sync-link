@@ -1,9 +1,10 @@
-import { AppShell, Burger, Center, Group, Loader, Menu, NavLink, UnstyledButton, Text } from '@mantine/core';
+import { AppShell, Badge, Burger, Center, Group, Loader, Menu, NavLink, UnstyledButton, Text } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import { IconActivity, IconChevronDown, IconDatabase, IconDeviceMobile, IconKey, IconLayoutDashboard, IconLogout, IconUserShield, IconTableOptions, IconUsers } from '@tabler/icons-react';
+import { IconActivity, IconArrowsDiff, IconChevronDown, IconDatabase, IconDeviceMobile, IconKey, IconLayoutDashboard, IconLogout, IconUserShield, IconTableOptions, IconUsers } from '@tabler/icons-react';
 import { Link, Navigate, Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { useLogout, useMe } from '../auth';
+import { useOpenConflictCount } from '../conflicts';
 import { ChangePasswordModal } from './ChangePasswordModal';
 import { Logo } from './Logo';
 import { ThemeToggle } from './ThemeToggle';
@@ -16,6 +17,7 @@ const NAV = [
   { to: '/users', labelKey: 'nav.users', icon: IconUsers },
   { to: '/profiles', labelKey: 'nav.profiles', icon: IconTableOptions },
   { to: '/devices', labelKey: 'nav.devices', icon: IconDeviceMobile },
+  { to: '/conflicts', labelKey: 'nav.conflicts', icon: IconArrowsDiff },
 ] as const;
 
 /** Frame of every page that needs a signed-in admin; sends everyone else to sign in. */
@@ -27,6 +29,7 @@ export function AppLayout() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const [navOpen, nav] = useDisclosure(false);
   const [passwordOpen, password] = useDisclosure(false);
+  const openConflicts = useOpenConflictCount().data?.open ?? 0;
 
   if (me.isPending) {
     return (
@@ -81,6 +84,13 @@ export function AppLayout() {
             to={item.to}
             label={t(item.labelKey)}
             leftSection={<item.icon size={18} />}
+            rightSection={
+              item.to === '/conflicts' && openConflicts > 0 ? (
+                <Badge size="sm" color="orange" variant="filled" circle={openConflicts < 10}>
+                  {openConflicts}
+                </Badge>
+              ) : undefined
+            }
             active={item.to === '/' ? pathname === '/' : pathname === item.to || pathname.startsWith(`${item.to}/`)}
             onClick={nav.close}
           />

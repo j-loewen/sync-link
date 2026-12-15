@@ -61,7 +61,10 @@ For each table of a profile:
   - *Both ways*.
 - **Conflict policy**, for when a device and the server changed the same column of the same row:
   *Server wins*, *Device wins*, *Last change wins* or *Decide manually*. A column can have a policy of
-  its own.
+  its own; the table's policy also decides when a device deletes a row the server changed meanwhile.
+  Changes of different columns of a row are never a conflict: both are kept. *Last change wins*
+  compares the device's time of the change (corrected to the server's clock) with the row's last
+  recorded change on the server.
 - **Row filter**: an SQL condition without `WHERE`, for example `region_id = {{user.region_id}}`.
   Variables are filled in per user and device and are always passed as parameters, never pasted into
   the SQL, so write them without quotes (`name = {{user.username}}`, not `'{{user.username}}'`).
@@ -114,6 +117,18 @@ tables of profiles that need it.
   first. **⋯ → Remove from the database** removes every `_sl_*` object.
 - The **change counter** counts every recorded change. The **installation** id changes when the
   objects are removed and installed again; devices then load everything again.
+
+## Conflicts
+
+Conflicts with the policy *Decide manually* wait on **Conflicts** (the number in the navigation
+counts the open ones). Each shows the row, the column, its value before, the server's value and
+the device's. The row keeps the server's value meanwhile, and devices hold that value too.
+
+- **Keep server value** / **Keep row**: nothing changes.
+- **Use device value** / **Delete row**: the device's value is written now (or the row deleted).
+  Every device gets the change, the one that made it too.
+
+Conflicts settled by the other policies are not listed: the device's sync result tells the app.
 
 ## Devices
 

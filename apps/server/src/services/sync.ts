@@ -16,6 +16,7 @@ import {
   type SnapshotResult,
   type TrackedTableInfo,
   type TrackingInfo,
+  type VariableValue,
   type WireChange,
   type WireRow,
 } from '@sync-link/protocol';
@@ -49,8 +50,10 @@ interface PulledTable {
   hash: string;
 }
 
-interface SyncContext {
+export interface SyncContext {
   auth: AuthenticatedDevice;
+  /** Values of the template variables for this user and device. */
+  values: Record<string, VariableValue>;
   /** Latest version of the user's profile; null: nothing to synchronize. */
   version: ProfileVersionRow | null;
   profileName: string;
@@ -64,7 +67,7 @@ interface SyncContext {
  * Reads for a device. A published table or filter that no longer fits the database is the
  * server's problem, not the device's request: 503, so the device tries again later.
  */
-async function read<T>(target: TargetDb, fn: (dialect: Dialect) => Promise<T>): Promise<T> {
+export async function read<T>(target: TargetDb, fn: (dialect: Dialect) => Promise<T>): Promise<T> {
   try {
     return await target.run(fn);
   } catch (err) {
@@ -80,45 +83,51 @@ const sha256 = (value: unknown) => createHash('sha256').update(JSON.stringify(va
 const sameName = (a: string | null, b: string | null) => (a ?? '').toLowerCase() === (b ?? '').toLowerCase();
 
 /** What the device gets now: profile version, tables, filters with the user's values, tracking. */
-async function syncContext(db: Db, target: TargetDb, auth: AuthenticatedDevice): Promise<SyncContext> {
+export async function syncContext(db: Db, target: TargetDb, auth: AuthenticatedDevice): Promise<SyncContext> {
   const { device, user } = auth;
   const version = user.profileId ? (latestVersion(db, user.profileId) ?? null) : null;
-  if (!version) return { auth, version: null, profileName: '', tracking: null, pulled: [], token: sha256(['none', device.id]) };
-
-  const profileName = db.select({ name: profiles.name }).from(profiles).where(eq(profiles.id, version.profileId)).get()?.name ?? '';
-  const tracking = await read(target, (d) => d.trackingStatus());
   const values = templateValues({
     user: { id: user.id, username: user.username, displayName: user.displayName, variables: user.variables },
     device: { id: device.clientId },
   });
+  if (!version) return { auth, values, version: null, profileName: '', tracking: null, pulled: [], token: sha256(['none', device.id]) };
+
+  const profileName = db.select({ name: profiles.name }).from(profiles).where(eq(profiles.id, version.profileId)).get()?.name ?? '';
+  const tracking = await read(target, (d) => d.trackingStatus());
 
   const pulled = version.schema.tables
     .filter((t) => sendsToClient(t.direction))
     .map((table): PulledTable => {
       const columns = table.columns.filter((c) => table.primaryKey.includes(c.name) || sendsToClient(c.direction));
       const keyIndexes = table.primaryKey.map((k) => columns.findIndex((c) => c.name === k));
-      const parsed = parseFilter(table.filter);
-      const params = parsed.variables.map((n) => values[n] ?? null);
+      const filter = filterFor(table, values);
       const tracked = tracking.tables.find((t) => sameName(t.schema, table.source.schema) && sameName(t.name, table.source.name));
       const hash = sha256({
         source: table.source,
         columns: columns.map((c) => c.source),
         filter: table.filter,
-        values: params,
+        values: filter?.params ?? [],
         since: tracked?.sinceVersion ?? null,
         installation: tracking.installationId,
       });
-      return { table, columns, keyIndexes, filter: table.filter === '' ? null : { sql: parsed.sql, params }, tracked, hash };
+      return { table, columns, keyIndexes, filter, tracked, hash };
     });
 
   const token = sha256([device.id, version.profileId, version.version, tracking.installationId, pulled.map((p) => [p.table.name, p.hash])]);
-  return { auth, version, profileName, tracking, pulled, token };
+  return { auth, values, version, profileName, tracking, pulled, token };
+}
+
+/** A table's row filter with the variables' values bound; null: every row. */
+export function filterFor(table: PublishedTable, values: Record<string, VariableValue>): SqlFilter | null {
+  if (table.filter === '') return null;
+  const parsed = parseFilter(table.filter);
+  return { sql: parsed.sql, params: parsed.variables.map((n) => values[n] ?? null) };
 }
 
 const handshakeRequired = () =>
   conflict('The profile, the user or the change tracking changed since the handshake: handshake again', 'handshake_required');
 
-function checkToken(ctx: SyncContext, token: string) {
+export function checkToken(ctx: SyncContext, token: string) {
   if (token !== ctx.token) throw handshakeRequired();
 }
 

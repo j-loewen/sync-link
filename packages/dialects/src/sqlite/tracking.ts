@@ -35,7 +35,7 @@ interface RegistryRow {
   installed_at: string;
 }
 
-const exists = (db: Database.Database, type: 'table' | 'trigger', name: string) =>
+export const exists = (db: Database.Database, type: 'table' | 'trigger', name: string) =>
   db.prepare('SELECT 1 FROM sqlite_master WHERE type = ? AND name = ?').get(type, name) !== undefined;
 
 /** The primary key columns of a table, in key order; null if the table does not exist. */
@@ -46,7 +46,7 @@ function primaryKey(db: Database.Database, table: string): { name: string; type:
   return columns.filter((c) => c.pk > 0).sort((a, b) => a.pk - b.pk);
 }
 
-const names = (key: string) => ({
+export const names = (key: string) => ({
   track: `${META_PREFIX}track_${key}`,
   index: `${META_PREFIX}track_${key}_version`,
   insert: `${META_PREFIX}ins_${key}`,

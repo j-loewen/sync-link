@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
-import type { ProfileTable, PublishedSchema } from '@sync-link/protocol';
+import type { LogicalType, ProfileTable, PublishedSchema, WireValue } from '@sync-link/protocol';
 
 /**
  * The server's own configuration database (config.db). The business data lives in the target
@@ -151,3 +151,44 @@ export const devices = sqliteTable(
   ],
 );
 export type DeviceRow = typeof devices.$inferSelect;
+
+/** A device value and its column type, as conflicts keep them. */
+export interface TypedWireValue {
+  column: string;
+  type: LogicalType;
+  value: WireValue;
+}
+
+/**
+ * Conflicts left to the admin (policy "Decide manually"). The row keeps the server's value until
+ * then; the device's value is kept here. Queued after the batch is committed: `origin` makes it
+ * once only, also when the device retries the batch.
+ */
+export const conflicts = sqliteTable(
+  'conflicts',
+  {
+    id: text('id').primaryKey(),
+    /** "<device id>/<batch id>/<change index>/<server column>" */
+    origin: text('origin').notNull(),
+    deviceId: text('device_id').references(() => devices.id, { onDelete: 'set null' }),
+    userId: text('user_id').references(() => syncUsers.id, { onDelete: 'set null' }),
+    /** `update`: both changed a column; `delete`: the device deleted a row the server changed. */
+    kind: text('kind', { enum: ['update', 'delete'] }).notNull(),
+    tableSchema: text('table_schema'),
+    tableName: text('table_name').notNull(),
+    /** The table's name on devices, for display. */
+    deviceTable: text('device_table').notNull(),
+    /** Key columns (server names) with their values. */
+    key: text('key', { mode: 'json' }).$type<TypedWireValue[]>().notNull(),
+    /** Server column and type; null for `delete`. */
+    column: text('column', { mode: 'json' }).$type<{ name: string; type: LogicalType } | null>(),
+    baseValue: text('base_value', { mode: 'json' }).$type<WireValue>(),
+    serverValue: text('server_value', { mode: 'json' }).$type<WireValue>(),
+    deviceValue: text('device_value', { mode: 'json' }).$type<WireValue>(),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull().default(now),
+    resolvedAt: integer('resolved_at', { mode: 'timestamp_ms' }),
+    resolution: text('resolution', { enum: ['server', 'device'] }),
+  },
+  (t) => [uniqueIndex('conflicts_origin_uq').on(t.origin), index('conflicts_open_idx').on(t.resolvedAt, t.createdAt)],
+);
+export type ConflictRow = typeof conflicts.$inferSelect;

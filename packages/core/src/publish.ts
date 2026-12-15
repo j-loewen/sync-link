@@ -44,6 +44,7 @@ export function buildPublishedSchema(tables: ProfileTable[], database: DbSchema)
         }),
         filter: t.filter.trim(),
         insertDefaults: t.insertDefaults,
+        conflictPolicy: t.conflictPolicy,
       };
     }),
   };

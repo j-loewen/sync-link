@@ -25,19 +25,21 @@ npm run sample-db                 # creates apps/server/data/sample.db (samples/
 apps/server/src/   index.ts (starts both listeners, or runs a cli.ts command), admin-app.ts (ADMIN_PORT:
                    web UI + /api), sync-app.ts (SYNC_PORT: /sync device protocol), config.ts (all env vars),
                    db/ (config DB), auth/ (passwords, sessions), plugins/, routes/, services/
-                   (services/sync.ts = handshake, snapshot, pull)
+                   (services/sync.ts = handshake, snapshot, pull; push.ts = applying device changes;
+                   conflicts.ts = the manual conflict queue)
 apps/server/test/  vitest; helpers.ts has makeApps() and a browser-like client(); fake-device.ts follows
                    the client contract in memory (sync-pull.test.ts compares it with the database)
 apps/web/src/      admin SPA: pages/, api.ts, router.tsx, i18n.ts, locales/en.json
 packages/protocol/ zod schemas + types of the device protocol and admin API (TS source, no build);
                    logical-types.ts = the database-neutral column types; schema.ts = device schema + ops;
-                   sync-data.ts = handshake/snapshot/pull;
+                   sync-data.ts = handshake/snapshot/pull; sync-push.ts = push;
                    fixtures/*.json = conformance cases for client libraries (core tests check them)
 packages/core/     pure sync logic shared by server and TS clients: column modes, template variables and
                    filter parsing, profile validation, publishing (buildPublishedSchema), schema diff/apply,
-                   wire values (toWire/fromWire) (later: merge)
+                   wire values (toWire/fromWire), merge (3-way per column, policies, value checks)
 packages/dialects/ one adapter per target database type behind the `Dialect` interface (types.ts);
-                   sqlite/ so far (tracking.ts = change tracking). Tests run against samples/sample.sql
+                   sqlite/ so far (tracking.ts = change tracking, write.ts = write sessions for pushes).
+                   Tests run against samples/sample.sql
 samples/           sample.sql: sample business database (`npm run sample-db` creates it)
 ```
 
@@ -72,6 +74,10 @@ samples/           sample.sql: sample business database (`npm run sample-db` cre
 - **A device must be able to continue after any interruption.** The server keeps no per-device progress;
   what makes a device load a table again is the table hash (`services/sync.ts`): anything that changes
   which rows or values a device holds must change the hash. Follow the client contract in docs/protocol.md.
+- **A pushed change's result carries the row as the device must hold it**: whatever the server did
+  (conflicts, read-only columns, defaults), the device converges without pulling its own changes.
+  A batch is applied once (`_sl_batches`, same transaction); permissions always come from the latest
+  profile version, names from the version the device pushed for.
 - **Published profile versions are immutable.** Devices move between versions by `diffSchemas` ops;
   a change to the diff or op set needs a fixture case in `packages/protocol/fixtures/schema-ops.json`.
 - **Don't add dependencies that need install scripts or a native build** (`.npmrc` and the Dockerfile

@@ -15,6 +15,7 @@ import { authRoutes } from './routes/auth';
 import { databaseRoutes } from './routes/database';
 import { userRoutes } from './routes/users';
 import { profileRoutes } from './routes/profiles';
+import { conflictRoutes } from './routes/conflicts';
 import { trackingRoutes } from './routes/tracking';
 import type { TargetDb } from './target/target-db';
 import { childLogger, type Logger } from './logger';
@@ -62,6 +63,7 @@ export async function buildAdminApp(config: AppConfig, db: Db, target: TargetDb,
   await app.register(userRoutes, { db });
   await app.register(profileRoutes, { db, target });
   await app.register(trackingRoutes, { db, target });
+  await app.register(conflictRoutes, { db, target });
 
   const webDist = config.webDist;
   if (webDist && fs.existsSync(path.join(webDist, 'index.html'))) {

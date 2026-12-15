@@ -16,7 +16,8 @@
     "users": "Users",
     "devices": "Devices",
     "profiles": "Sync profiles",
-    "tracking": "Change tracking"
+    "tracking": "Change tracking",
+    "conflicts": "Conflicts"
   },
   "auth": {
     "signIn": "Sign in",
@@ -377,5 +378,30 @@
       "tableMissing": "The table does not exist any more. Stop tracking it to remove its tracking table."
     },
     "allProfileTablesTracked": "All tables of profiles are tracked"
+  },
+  "conflicts": {
+    "intro": "A device and the server changed the same value, and its policy is \"Decide manually\". The row keeps the server's value until you decide. Using the device's value writes it now; every device gets it.",
+    "open": "Open",
+    "resolved": "Decided",
+    "noneOpen": "No open conflicts.",
+    "noneResolved": "No decided conflicts yet.",
+    "when": "When",
+    "row": "Row",
+    "column": "Column",
+    "base": "Before",
+    "server": "Server",
+    "device": "Device",
+    "decision": "Decision",
+    "unknownDevice": "Removed device",
+    "deletedOnDevice": "Row deleted",
+    "changedOnServer": "Changed",
+    "deleted": "Deleted",
+    "keepServer": "Keep server value",
+    "useDevice": "Use device value",
+    "keepRow": "Keep row",
+    "deleteRow": "Delete row",
+    "decidedServer": "Server value kept",
+    "decidedDevice": "Device value used",
+    "empty": "empty"
   }
 }

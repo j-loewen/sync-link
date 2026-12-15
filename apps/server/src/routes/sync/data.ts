@@ -1,12 +1,13 @@
 import type { FastifyInstance } from 'fastify';
-import { handshakeSchema, pullSchema, snapshotSchema, type HandshakeResult, type PullResult, type SnapshotResult } from '@sync-link/protocol';
+import { handshakeSchema, pullSchema, pushSchema, snapshotSchema, type HandshakeResult, type PullResult, type PushResult, type SnapshotResult } from '@sync-link/protocol';
 import type { Db } from '../../db';
 import { parse } from '../../lib/errors';
 import { requireDevice } from '../../plugins/device-auth';
+import { push } from '../../services/push';
 import { handshake, pull, snapshot } from '../../services/sync';
 import type { TargetDb } from '../../target/target-db';
 
-/** Getting data: handshake, then snapshots of the tables it names, then pulls (docs/protocol.md). */
+/** Handshake, push, snapshots of the tables the handshake names, pulls (docs/protocol.md). */
 export async function syncDataRoutes(app: FastifyInstance, { db, target }: { db: Db; target: TargetDb }) {
   app.post('/sync/v1/handshake', async (req): Promise<HandshakeResult> => {
     const auth = requireDevice(db, req);
@@ -21,5 +22,10 @@ export async function syncDataRoutes(app: FastifyInstance, { db, target }: { db:
   app.post('/sync/v1/pull', async (req): Promise<PullResult> => {
     const auth = requireDevice(db, req);
     return pull(db, target, auth, parse(pullSchema, req.body));
+  });
+
+  app.post('/sync/v1/push', async (req): Promise<PushResult> => {
+    const auth = requireDevice(db, req);
+    return push(db, target, auth, parse(pushSchema, req.body));
   });
 }

@@ -1,4 +1,4 @@
-import type { DbSchema, DbType, TrackingInfo } from '@sync-link/protocol';
+import type { DbSchema, DbType, LogicalType, TrackingInfo, WireValue } from '@sync-link/protocol';
 
 /** Connection settings of the target database, from DB_* environment variables. */
 export type DialectSettings = { type: 'sqlite'; file: string };
@@ -9,6 +9,7 @@ export class DialectError extends Error {
     /**
      * The database's: db_not_found, db_access, db_invalid, db_unavailable.
      * The request's: filter_invalid (the admin's filter SQL), table_missing, no_primary_key.
+     * A write session's: write_failed (the database refused one change: constraint, trigger, ...).
      */
     readonly code: string,
     message: string,
@@ -80,6 +81,56 @@ export interface RecordedChanges {
   more: boolean;
 }
 
+/** A device's value for a column, with the column's logical type: the adapter stores it its database's way. */
+export interface TypedValue {
+  column: string;
+  type: LogicalType;
+  value: WireValue;
+}
+
+/** A row's key as the database stores it (from `readRow`, `insert`). */
+export interface RowKey {
+  columns: string[];
+  values: unknown[];
+}
+
+export interface CurrentRow {
+  key: RowKey;
+  /** Values of the columns asked for, as the driver returns them. */
+  values: unknown[];
+  /** The row's last recorded change (tracking), ISO 8601; null when none is recorded. */
+  changedAt: string | null;
+}
+
+/**
+ * One write transaction (`Dialect.session`), recorded with the origin given: a device's pushed
+ * batch, or an admin's decision. Everything in it commits together, or nothing does.
+ */
+export interface WriteSession {
+  /**
+   * A row by a key as devices know it (wire values: guids and datetimes may be written
+   * differently in the database; the adapter finds the row anyway); null when there is none.
+   */
+  readRow(table: TableRef, key: TypedValue[], columns: string[]): Promise<CurrentRow | null>;
+  /** Whether the row matches a filter (null: every row does). */
+  matches(table: TableRef, key: RowKey, filter: SqlFilter | null): Promise<boolean>;
+  /** Inserts a row; the database fills in the columns not given. Returns the row's key. */
+  insert(table: TableRef, values: TypedValue[], key: string[]): Promise<RowKey>;
+  update(table: TableRef, key: RowKey, values: TypedValue[]): Promise<void>;
+  delete(table: TableRef, key: RowKey): Promise<void>;
+  /**
+   * Runs the writes of one change: when `work` throws, only they are undone. Database refusals
+   * (constraints, other applications' triggers, ...) become DialectError write_failed.
+   */
+  change<T>(work: () => Promise<T>): Promise<T>;
+  /** The stored result of a device's batch; null when it was not applied yet. */
+  batchResult(device: string, batchId: string): Promise<string | null>;
+  saveBatchResult(device: string, batchId: string, result: string): Promise<void>;
+  /** The key the database gave a row a device inserted with a temporary key. */
+  mappedKey(device: string, table: TableRef, temporary: string): Promise<string | null>;
+  saveMappedKey(device: string, table: TableRef, temporary: string, key: string): Promise<void>;
+}
+
 export interface PreviewQuery {
   table: TableRef;
   columns: string[];
@@ -132,6 +183,13 @@ export interface Dialect {
    * first, at most `limit`, read consistently (one read transaction), each with the row as it is now.
    */
   readChanges(tables: ChangeQuery[], after: number, limit: number): Promise<RecordedChanges>;
+
+  /**
+   * Runs `work` in one write transaction; its changes are recorded with `origin` (a device id, so
+   * that device is not sent them back; null: like any other application's). Commits when `work`
+   * returns, rolls back when it throws.
+   */
+  session<T>(origin: string | null, work: (session: WriteSession) => Promise<T>): Promise<T>;
 
   /** sync-link's change tracking objects and their state. Never changes anything. */
   trackingStatus(): Promise<TrackingInfo>;

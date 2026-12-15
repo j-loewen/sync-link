@@ -78,7 +78,7 @@ Signs the device out (`204`); its token stops working.
 | 403 | `device_blocked` | The admin blocked this device | Stop syncing; tell the user |
 | 403 | `user_disabled` | The admin disabled the user | Stop syncing; tell the user |
 
-Push and live notifications follow in milestones 8–9 (see [roadmap.md](roadmap.md)).
+Live notifications follow in milestone 9 (see [roadmap.md](roadmap.md)).
 
 ## Device schema
 
@@ -138,8 +138,9 @@ must give `to`.
 
 ## Getting data
 
-A sync run is: **handshake**, then a **snapshot** of every table the handshake lists in
-`resnapshot`, then **pull** until `more` is false. Types: `packages/protocol/src/sync-data.ts`.
+A sync run is: **handshake**, **push** the local changes ([Sending changes](#sending-changes)),
+apply the handshake, then a **snapshot** of every table the handshake lists in `resnapshot`, then
+**pull** until `more` is false. Types: `packages/protocol/src/sync-data.ts`.
 
 Every row arrives as its current state on the server, so receiving a row twice is harmless. The
 server keeps no state about a device's progress: the device sends what it has with every handshake.
@@ -150,20 +151,25 @@ All three are `POST` with a JSON body and the device token.
 What a client stores, and when. Each numbered step is **one local transaction**: when the app is
 killed or the connection breaks between two steps, the next sync continues correctly.
 
-1. **Handshake**, then in one transaction: if `reset`, drop every synchronized table; apply `ops`;
-   store `profile` (as the schema reference), `installationId`, `cursor` and `token`; store the
-   table hashes of `tables`, **except** those of the tables in `resnapshot` (forget their old ones).
-2. For each table in `resnapshot`: request its pages with `/snapshot` and upsert the rows (each
+1. **Handshake** (nothing stored yet), then **push** the whole outbox with its `token`, in the
+   names of the schema the device still has ([Sending changes](#sending-changes)). Stop the run if
+   a push fails (network, 503): the batch is sent again next time.
+2. With the outbox empty, in one transaction: if `reset`, drop every synchronized table; apply
+   `ops`; store `profile` (as the schema reference), `installationId`, `cursor` and `token`; store
+   the table hashes of `tables`, **except** those of the tables in `resnapshot` (forget their old ones).
+3. For each table in `resnapshot`: request its pages with `/snapshot` and upsert the rows (each
    page may be its own transaction). After the last page, in one transaction: delete every row of
    the table that no page contained (unless it has unsent local changes) and store the table's
-   hash from step 1.
-3. **Pull** from the stored cursor: store each page's changes **and** its `cursor` in one
+   hash from step 2.
+4. **Pull** from the stored cursor: store each page's changes **and** its `cursor` in one
    transaction. Repeat while `more` is true.
 
-On `409 handshake_required` (from `/snapshot` or `/pull`) start again at step 1. A table whose
+On `409 handshake_required` (from `/push`, `/snapshot` or `/pull`) start again at step 1. A table whose
 snapshot did not finish has no hash, so the next handshake lists it again.
 
 Upserts set only the columns sent and keep the others (`clientToServer` columns are never sent).
+A row with unsent local changes keeps the local values of the changed columns when the server's
+row arrives (snapshot, pull); a row with an unsent insert or delete is left as it is.
 
 ### POST /sync/v1/handshake
 
@@ -267,4 +273,105 @@ anywhere) arrives as a string.
 | 400 | `unknown_table` | Snapshot of a table the device does not get: a client bug |
 | 503 | `db_unavailable`, `db_not_configured` | The server's database is not usable: try again later |
 | 503 | `profile_broken` | The published profile does not fit the database (the admin must fix it): try again later |
+
+## Sending changes
+
+Types: `packages/protocol/src/sync-push.ts`. The client keeps an **outbox** of local changes, in the
+order they were made, and sends it in batches.
+
+### The outbox
+
+- **insert**: the new row with every column the device has. In a table with `serverAssignedKey`,
+  give the row a **temporary key: a negative number**, unique per table on the device. The server
+  answers with the real key; later changes (and references from other rows) may still use the
+  temporary key: the server maps it.
+- **update**: the row's key, the changed columns (`values`), and `base`: for each changed column,
+  its value as the device last got it from the server, **before its first unsent change**. A second
+  local change of the same column keeps the first change's base.
+- **delete**: the row's key, and `base`: the row as the device last got it from the server.
+- `changedAt`: the device's time of the change (ISO 8601).
+- A client refuses local changes of `serverToClient` columns and of key columns (delete the row and
+  insert it with the new key instead).
+
+### POST /sync/v1/push
+
+```json
+{
+  "token": "…",
+  "batchId": "8c0c…",
+  "schema": { "profileId": "…", "version": 3 },
+  "clientTime": "2026-12-15T10:00:00.000Z",
+  "changes": [
+    { "op": "insert", "table": "customers", "row": { "id": -1, "name": "Fresh", "region_id": 1 }, "changedAt": "…" },
+    { "op": "update", "table": "customers", "key": { "id": 1 }, "values": { "email": "new@x" }, "base": { "email": "old@x" }, "changedAt": "…" },
+    { "op": "delete", "table": "work_orders", "key": { "id": "6f1c…" }, "base": { … }, "changedAt": "…" }
+  ]
+}
+```
+
+- `token`: from the handshake of this run. `schema`: the version the changes were made on (the
+  names in `changes` are of that version). At most 1000 changes per batch.
+- `batchId`: chosen by the client, **stored with the batch before it is sent** (moving changes from
+  the outbox to the batch is one local transaction). A batch is sent again with the **same id** until
+  its response has been stored: the server applies each batch once and answers a repeated one with
+  the results of then (`replayed: true`) and the rows as they are now.
+- `clientTime`: the device's clock when sending. The server moves `changedAt` by the difference to
+  its own clock, so "last change wins" compares times of one clock.
+
+```json
+{
+  "replayed": false,
+  "results": [
+    { "status": "applied", "key": { "id": 4 }, "row": { "id": 4, "name": "Fresh", "region_id": 1, … } },
+    { "status": "conflict", "conflicts": [{ "column": "email", "winner": "server" }], "row": { … } },
+    { "status": "rejected", "reason": "db_error", "message": "FOREIGN KEY constraint failed", "row": { … } }
+  ]
+}
+```
+
+One result per change, in order. In one local transaction, the client stores every result and
+removes the batch:
+
+- `key`: the row's key on the server (server-assigned keys): move the local row and the unsent
+  changes of it to this key.
+- `row` (tables the device gets rows of): **the row as the device must hold it now**: store it (it
+  carries the server's values where the server won, read-only columns, values the database filled
+  in); `null`: delete the local row (it was deleted, is not one of the device's rows, or the insert
+  was refused). No `row`: the device gets no rows of this table.
+- `status`: `applied`; `conflict` (applied, but `conflicts` lists columns both sides changed and
+  who won: `server`, `device`, or `manual`: the server's value until the admin decides); `rejected`
+  with a `reason`: `outside_filter`, `not_writable`, `row_deleted`, `invalid_value`, `key_change`,
+  `unknown_table`, `db_error` (the database refused it; `message` says why). A rejected change is
+  not sent again.
+- `ignored`: columns the device may not change; their values were not used.
+
+The device does not get its own changes back by pull (the results carry the rows), unless someone
+changed the rows afterwards.
+
+### How the server applies a change
+
+The batch is one transaction of the server's database; each change is applied on its own (a
+refused change does not stop the others).
+
+- Names come from the version in `schema`; what a device may change, the filter, the policies and
+  the insert defaults come from the **latest** version (by server table and column). A device on
+  an old version therefore pushes before it applies the handshake's ops.
+- The row must be one of the device's rows (filter) before an update or delete, and after an
+  insert. An update may move a row out of the filter (it is then deleted on the device).
+- **Update**, column by column: only the device changed it (server value = `base`) → the device's
+  value; both changed it to the same value → nothing; both changed it differently → a conflict, which
+  the column's policy decides: *serverWins*, *clientWins*, *lastWriteWins* (the later change; the
+  server's time is the row's last recorded change; none recorded → the device's), *manual* (the
+  server's value stays, the conflict waits for the admin). Columns only devices send
+  (`clientToServer`) always take the device's value.
+- **Insert** of a key the server has: an update without `base` (every difference is a conflict).
+- **Delete** of a row the server changed since `base`: the table's policy decides; a delete of a
+  row the server deleted already is `applied`. An update of a deleted row is `rejected`
+  (`row_deleted`): the server's delete wins.
+- Values are checked against their column's type and nullability (`invalid_value`).
+
+| Status | `error` | What the client does |
+|---|---|---|
+| 409 | `handshake_required` | Handshake again, then push the same batch again |
+| 503 | `db_unavailable`, `profile_broken` | Try again later, with the same batch |
 
