@@ -17,6 +17,7 @@ COPY packages/core/package.json packages/core/
 COPY packages/dialects/package.json packages/dialects/
 COPY clients/core/package.json clients/core/
 COPY clients/node-sqlite/package.json clients/node-sqlite/
+COPY clients/demo-cli/package.json clients/demo-cli/
 # No install scripts needed: native modules ship prebuilt binaries.
 RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY . .

@@ -1,0 +1,24 @@
+{
+  "name": "@sync-link/demo-cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "src/cli.ts",
+  "types": "src/cli.ts",
+  "exports": {
+    ".": "./src/cli.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@sync-link/client-core": "^0.1.0",
+    "@sync-link/client-node-sqlite": "^0.1.0",
+    "@sync-link/protocol": "^0.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}

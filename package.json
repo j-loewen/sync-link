@@ -14,7 +14,8 @@
     "build": "npm run build -w @sync-link/web && npm run build -w @sync-link/server",
     "test": "npm run test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "sample-db": "node scripts/create-sample-db.mjs"
+    "sample-db": "node scripts/create-sample-db.mjs",
+    "demo": "tsx clients/demo-cli/src/main.ts"
   },
   "engines": {
     "node": ">=22"

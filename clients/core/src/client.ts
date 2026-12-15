@@ -17,6 +17,7 @@ import {
   type WireValue,
 } from '@sync-link/protocol';
 import { HandshakeRequired, LocalWriteError, SyncError } from './errors';
+import { LiveConnection, type LiveOptions, type LiveState, type OpenLiveSocket } from './live';
 import { keyOf, rowId, type ClientStore, type OutboxEntry, type StoreTx } from './store';
 import type { Transport } from './transport';
 
@@ -72,7 +73,8 @@ export type ClientEvent =
   | { type: 'syncing' }
   | { type: 'synced'; report: SyncReport }
   | { type: 'error'; error: SyncError }
-  | { type: 'schema'; schema: DeviceSchema };
+  | { type: 'schema'; schema: DeviceSchema }
+  | { type: 'live'; state: LiveState };
 
 const META = {
   deviceId: 'deviceId',
@@ -118,6 +120,8 @@ export class SyncClient {
   private readonly listeners = new Set<(e: ClientEvent) => void>();
   /** From the handshake of the current run. */
   private runToken = '';
+  private live: LiveConnection | null = null;
+  private liveSetup: { open: OpenLiveSocket; options: LiveOptions } | null = null;
 
   private constructor(private readonly options: SyncClientOptions) {
     this.store = options.store;
@@ -138,6 +142,7 @@ export class SyncClient {
   }
 
   async close(): Promise<void> {
+    this.stopLive();
     await this.running?.catch(() => undefined);
     await this.queue.catch(() => undefined);
     await this.store.close();
@@ -210,6 +215,8 @@ export class SyncClient {
       await tx.setMeta(META.deviceToken, res.token);
       await tx.setMeta(META.account, account);
     });
+    // A live connection that ended with the old token starts again.
+    if (this.liveSetup) this.connectLive();
     return account;
   }
 
@@ -224,6 +231,47 @@ export class SyncClient {
       }
     }
     await this.tx((tx) => tx.setMeta(META.deviceToken, null));
+  }
+
+  // --- live notifications ---
+
+  /**
+   * Keeps a WebSocket to the server open and syncs when it says so (and after each reconnect).
+   * Reconnects with backoff; stops for good when the device is signed out, blocked or replaced
+   * (an `error` event says why). Signing in again starts it again.
+   */
+  startLive(open: OpenLiveSocket, options: LiveOptions = {}) {
+    this.liveSetup = { open, options };
+    this.connectLive();
+  }
+
+  stopLive() {
+    this.liveSetup = null;
+    this.live?.stop();
+    this.live = null;
+  }
+
+  private connectLive() {
+    this.live?.stop();
+    const setup = this.liveSetup!;
+    const live = new LiveConnection(
+      setup.open,
+      {
+        token: () => this.tx((tx) => tx.getMeta<string>(META.deviceToken)),
+        sync: () => void this.sync().catch(() => undefined), // failures are `error` events
+        state: (state) => {
+          if (this.live === live) this.emit({ type: 'live', state });
+        },
+        ended: (code, message) => {
+          if (this.live !== live) return;
+          if (code === 'invalid_token') void this.tx((tx) => tx.setMeta(META.deviceToken, null)).catch(() => undefined);
+          this.emit({ type: 'error', error: new SyncError(code, message) });
+        },
+      },
+      setup.options,
+    );
+    this.live = live;
+    live.start();
   }
 
   // --- local writes ---

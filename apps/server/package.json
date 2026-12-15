@@ -29,6 +29,7 @@
     "@sync-link/client-core": "^0.1.0",
     "@sync-link/client-node-sqlite": "^0.1.0",
     "@sync-link/core": "^0.1.0",
+    "@sync-link/demo-cli": "^0.1.0",
     "@sync-link/dialects": "^0.1.0",
     "@sync-link/protocol": "^0.1.0",
     "@types/node": "^26.6.6",

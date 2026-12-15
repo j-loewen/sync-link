@@ -3,10 +3,15 @@
  * offline edits, lost requests and responses, conflicts, schema versions, signing out. Runs with
  * the SQLite store and with the memory store.
  */
+import fs from 'node:fs';
+import type { AddressInfo } from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { describe, expect, it } from 'vitest';
-import { MemoryStore, SyncClient, SyncError, type ClientStore, type Transport } from '@sync-link/client-core';
+import { httpTransport, liveSocket, MemoryStore, SyncClient, SyncError, type ClientEvent, type ClientStore, type Transport } from '@sync-link/client-core';
 import { SqliteStore } from '@sync-link/client-node-sqlite';
+import { runCli } from '@sync-link/demo-cli';
 import type { DeviceDto, WireRow } from '@sync-link/protocol';
 import { CUSTOMERS, LINES, PRODUCTS, REGIONS, world, WORK_ORDERS, type World } from './sync-world';
 
@@ -249,3 +254,105 @@ describe('client: another user on the device', () => {
   });
 });
 
+
+describe('client: live notifications', () => {
+  async function waitFor(check: () => boolean | Promise<boolean>, ms = 5000) {
+    const until = Date.now() + ms;
+    while (!(await check())) {
+      if (Date.now() > until) throw new Error('timed out waiting');
+      await new Promise((r) => setTimeout(r, 20));
+    }
+  }
+
+  /** The sync port listening for real: HTTP and WebSocket as a device uses them. */
+  async function liveWorld() {
+    const w = await world({ live: { pollMs: 50 } });
+    await w.sync.listen({ port: 0, host: '127.0.0.1' });
+    const url = `http://127.0.0.1:${(w.sync.server.address() as AddressInfo).port}`;
+    const client = await SyncClient.open({ store: new SqliteStore(':memory:'), transport: httpTransport(url), deviceName: 'Live tablet' });
+    await client.login('anna', 'password123');
+    const events: ClientEvent[] = [];
+    client.subscribe((e) => events.push(e));
+    const states = () => events.flatMap((e) => (e.type === 'live' ? [e.state] : []));
+    const errors = () => events.flatMap((e) => (e.type === 'error' ? [e.error.code] : []));
+    const deviceId = (await client.account())!.device.id;
+    return { w, url, client, events, states, errors, deviceId };
+  }
+
+  it('syncs after connecting and when the server announces changes; reconnects; stops when blocked', async () => {
+    const { w, url, client, events, states, errors, deviceId } = await liveWorld();
+    try {
+      let attempts = 0;
+      const open = liveSocket(url);
+      client.startLive(async () => {
+        if (++attempts === 1) throw new Error('connection refused');
+        return open();
+      }, { minDelayMs: 20, pingMs: 1000 });
+      await waitFor(() => events.some((e) => e.type === 'synced'));
+      expect(states().slice(0, 4)).toEqual(['connecting', 'offline', 'connecting', 'online']);
+      expect(client.schema.tables.length).toBe(5);
+
+      // Another application writes: the server's poller tells the device, which syncs.
+      w.other.exec("UPDATE customers SET email = 'live@example.com' WHERE id = 1");
+      await waitFor(async () => (await client.get('customers', { id: 1 }))?.email === 'live@example.com');
+
+      expect((await w.browser.patch(`/api/devices/${deviceId}`, { blocked: true })).statusCode).toBe(200);
+      await waitFor(() => errors().includes('device_blocked'));
+      expect(states().at(-1)).toBe('stopped');
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('stops when the token is revoked and starts again after signing in', async () => {
+    const { w, url, client, events, states, errors, deviceId } = await liveWorld();
+    try {
+      client.startLive(liveSocket(url), { minDelayMs: 20 });
+      await waitFor(() => states().includes('online'));
+      expect((await w.browser.delete(`/api/devices/${deviceId}`)).statusCode).toBe(204);
+      await waitFor(() => errors().includes('invalid_token'));
+      await waitFor(async () => (await client.account()) === null);
+      expect(states().at(-1)).toBe('stopped');
+
+      events.length = 0;
+      await client.login('anna', 'password123');
+      await waitFor(() => states().includes('online') && events.some((e) => e.type === 'synced'));
+    } finally {
+      await client.close();
+    }
+  });
+});
+
+describe('demo CLI', () => {
+  it('signs in, syncs, shows rows and sends a change', async () => {
+    const w = await world();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sync-link-demo-'));
+    const db = path.join(dir, 'demo.db');
+    let output: string[] = [];
+    const io = { out: (line: string) => output.push(...line.split('\n')), password: async () => 'password123', untilInterrupted: async () => undefined };
+    const cli = async (...argv: string[]) => {
+      output = [];
+      const code = await runCli(['--db', db, ...argv], io, new FlakyNet(w.sync));
+      return { code, output };
+    };
+    try {
+      expect(await cli('login', 'http://sync.example', 'anna')).toMatchObject({ code: 0, output: [expect.stringContaining('Signed in as anna')] });
+      expect((await cli('sync')).output[0]).toBe('Synced: Field service v1 · sent 0 · loaded regions, customers, work_orders, products · pulled 0');
+      expect((await cli('tables')).output[1]).toMatch(/^customers\s+2 rows {2}two-way {2}key: id$/);
+      expect((await cli('insert', 'customers', 'name=Corner Shop', 'region_id=1')).output[0]).toContain('"id":-1');
+      expect((await cli('update', 'customers', 'id=1', 'email=007')).code).toBe(0);
+      expect((await cli('update', 'regions', 'id=1', 'name=X')).output[0]).toBe('Error (not_writable): regions only comes from the server');
+      expect((await cli('status')).output).toContain('Unsent changes: 2');
+      expect((await cli('sync')).output[0]).toContain('sent 2');
+      expect(w.other.prepare('SELECT email FROM customers WHERE id = 1').get()).toEqual({ email: '007' });
+      const rows = (await cli('rows', 'customers')).output;
+      expect(rows[0]).toMatch(/^id\s+name\s+region_id/);
+      expect(rows.some((l) => /^4\s+Corner Shop/.test(l))).toBe(true);
+      expect((await cli('sql', 'SELECT count(*) AS n FROM customers')).output[2]).toBe('3');
+      expect((await cli('sql', 'DELETE FROM customers')).code).toBe(1);
+      expect((await cli('nope')).code).toBe(1);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

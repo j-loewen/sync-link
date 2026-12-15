@@ -28,6 +28,12 @@ dialect tests use it too.
 Try the production bundle without Docker: `npm run build`, then `node apps/server/dist/index.js`
 (admin UI and API on :3000, sync API on :3001, data in `./data`).
 
+## Trying a client
+
+With `npm run dev` running against the sample database (and a profile published and assigned to a
+user in the admin UI): `npm run demo -- login http://localhost:3001 <user>`, then `npm run demo -- sync`.
+See [clients.md](clients.md#demo-cli).
+
 ## Two listeners
 
 `apps/server/src/index.ts` starts two Fastify apps in one process:

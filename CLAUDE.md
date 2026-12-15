@@ -17,6 +17,7 @@ npm run typecheck                 # all workspaces; run before calling work done
 npm run build                     # web + server bundle (apps/server/dist)
 npm run db:generate -w @sync-link/server -- --name <what-changed>
 npm run sample-db                 # creates apps/server/data/sample.db (samples/sample.sql)
+npm run demo -- <command>         # demo client (clients/demo-cli): login <sync url> <user>, sync, watch, rows, ...
 ```
 
 ## Layout
@@ -43,7 +44,8 @@ packages/dialects/ one adapter per target database type behind the `Dialect` int
                    sqlite/ so far (tracking.ts = change tracking, write.ts = write sessions for pushes).
                    Tests run against samples/sample.sql
 clients/core/      @sync-link/client-core: SyncClient (the client contract, storage-agnostic), ClientStore
-                   interface (store.ts), httpTransport, MemoryStore; clients/node-sqlite/: SqliteStore.
+                   interface (store.ts), httpTransport, live.ts (WebSocket with reconnects), MemoryStore;
+                   clients/node-sqlite/: SqliteStore; clients/demo-cli/: the demo CLI (cli.ts runCli).
                    apps/server/test/client-e2e.test.ts runs the client against the server (docs/clients.md)
 samples/           sample.sql: sample business database (`npm run sample-db` creates it)
 ```

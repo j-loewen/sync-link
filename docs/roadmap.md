@@ -165,8 +165,8 @@ last_seen, blocked) · profiles (draft JSON) · profile_versions (immutable publ
      to a temporary key move with it. End-to-end tests against the server with lost requests and responses,
      retries, conflicts, schema versions. Fixed on the way: an update's `base` is the value just before
      that change (a second change of a column conflicted with the first).
-   - 15b live notifications in the client (WebSocket with backoff, sync on `hello`/`sync`) and a small demo
-     CLI to try it against the Docker server.
+   - 15b ✅ live notifications in the client (WebSocket with backoff and pings, sync on `hello`/`sync`, stops
+     when signed out, blocked or replaced) and the demo CLI (`npm run demo`) to try it against the Docker server.
 16. **Later:** Cordova plugin (reuses the TS core), .NET core + SQLite / MSSQL libraries (a port that follows
     `docs/protocol.md` and is checked against the shared JSON fixtures).
 

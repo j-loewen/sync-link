@@ -9,6 +9,7 @@ records each change in an **outbox** and sends it with the next sync. Everything
 |---|---|
 | `@sync-link/client-core` (`clients/core`) | The client in TypeScript, independent of the local database: `SyncClient`, the `ClientStore` interface, an HTTP transport, and `MemoryStore` (in memory; for tests and as the reference for new stores). |
 | `@sync-link/client-node-sqlite` (`clients/node-sqlite`) | `SqliteStore`: the local database is a SQLite file (Node, Electron), through `better-sqlite3`. |
+| `@sync-link/demo-cli` (`clients/demo-cli`) | A command-line app on top of both, to try sync-link ([below](#demo-cli)). |
 
 ## Using the TypeScript client
 
@@ -74,8 +75,46 @@ Failures reject with a `SyncError`:
 
 A different user signing in gets an empty device: the last user's tables are dropped.
 
-`client.subscribe(listener)` reports `syncing`, `synced` (with the report), `error` and `schema`
-(the tables changed: refresh views).
+`client.subscribe(listener)` reports `syncing`, `synced` (with the report), `error`, `schema`
+(the tables changed: refresh views) and `live` (the state of the live connection).
+
+### Live notifications
+
+```ts
+import { liveSocket } from '@sync-link/client-core';
+client.startLive(liveSocket('https://sync.example.com')); // the global WebSocket (browsers, Node 22+)
+```
+
+The client keeps a WebSocket to the server open and syncs after connecting and whenever the
+server says rows or the profile changed. It reconnects with backoff (1 s doubling to 60 s, with
+jitter) and pings every 25 s to notice a dead connection (`LiveOptions` changes these). It stops
+for good, with an `error` event, when the device is signed out (`invalid_token`), blocked
+(`device_blocked`, `user_disabled`) or opened a second connection (`replaced`); `login()` starts it
+again. `live` events: `connecting`, `online`, `offline` (waiting to reconnect), `stopped`.
+`stopLive()` ends it; `close()` too. Without live, call `sync()` on a timer and when the app starts.
+
+## Demo CLI
+
+A small app to try sync-link from a terminal, e.g. on Windows against the server on the Docker host.
+Its data is a SQLite file (`--db`, default `sync-demo.db`) that any SQLite tool can open.
+
+```sh
+npm run demo -- login http://192.168.1.10:8091 anna   # the sync port; asks for the password
+npm run demo -- sync
+npm run demo -- tables
+npm run demo -- rows customers
+npm run demo -- insert customers "name=Corner Shop" region_id=1
+npm run demo -- update customers id=2 email=office@garage.example
+npm run demo -- delete orders id=6f1c2a7e-3b0d-4c47-9a51-0d6f7b2e9c11
+npm run demo -- sync          # sends the changes; the new customer gets its final key
+npm run demo -- watch         # stays connected and syncs when the server says so (Ctrl+C)
+npm run demo -- sql "SELECT o.id, c.name FROM orders o JOIN customers c ON c.id = o.customer_id"
+npm run demo -- status
+```
+
+Values are JSON where they parse (`42`, `true`, `null`, `"007"`), else text. Keys: `id=1`, or
+`a=1,b=2` for keys of several columns. Two devices: two `--db` files. Refused local changes and the
+server's conflicts are printed with their reason.
 
 ## What the client stores
 
@@ -99,7 +138,8 @@ rebuilds. The sync logic (bases, unsent columns, temporary keys) stays in `SyncC
 - `clients/node-sqlite/test`: types and schema operations on real SQLite tables.
 - `apps/server/test/client-e2e.test.ts`: the client against the real server over a network that
   loses requests and responses, once with each store: offline edits, temporary keys, conflicts,
-  interrupted loads, a new profile version with renames, a revoked token, another user.
+  interrupted loads, a new profile version with renames, a revoked token, another user; live
+  notifications over a real WebSocket (reconnect, sync on announcements, blocked, revoked); the demo CLI.
 
 A client library in another language follows [protocol.md](protocol.md) and is checked against
 `packages/protocol/fixtures/*.json`.

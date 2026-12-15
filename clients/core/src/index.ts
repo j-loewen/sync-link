@@ -4,6 +4,7 @@
  */
 export * from './client';
 export * from './errors';
+export * from './live';
 export * from './memory-store';
 export * from './store';
 export * from './transport';
