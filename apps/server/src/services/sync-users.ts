@@ -5,7 +5,7 @@ import { createSyncUserSchema } from '@sync-link/protocol';
 import type { Db } from '../db';
 import { devices, syncUsers, type SyncUserRow } from '../db/schema';
 import { hashPassword } from '../auth/password';
-import { conflict, notFound } from '../lib/errors';
+import { badRequest, conflict, notFound } from '../lib/errors';
 import { checkVariableValues } from './variables';
 import { assertProfileExists } from './profiles';
 
@@ -24,6 +24,8 @@ function toDto({ user, deviceCount, lastSeenAt }: ListRow): SyncUserDto {
     username: user.username,
     displayName: user.displayName,
     enabled: user.enabled,
+    source: user.source,
+    missingSince: user.missingSince?.toISOString() ?? null,
     variables: user.variables,
     profileId: user.profileId,
     deviceCount,
@@ -63,7 +65,13 @@ export async function createSyncUser(db: Db, input: CreateSyncUserInput): Promis
 }
 
 export async function updateSyncUser(db: Db, id: string, input: UpdateSyncUserInput): Promise<SyncUserDto> {
-  getSyncUser(db, id);
+  const current = getSyncUser(db, id);
+  if (current.source === 'external') {
+    const fromSource = (['username', 'displayName', 'password', 'enabled', 'variables'] as const).filter((k) => input[k] !== undefined);
+    if (fromSource.length > 0) {
+      throw badRequest(`This user comes from the user source: ${fromSource.join(', ')} can only be changed there`, 'external_user', { fields: fromSource });
+    }
+  }
   if (input.username !== undefined) assertUsernameFree(db, input.username, id);
   const variables = input.variables === undefined ? undefined : checkVariableValues(db, input.variables);
   if (input.profileId) assertProfileExists(db, input.profileId);
@@ -83,7 +91,10 @@ export async function updateSyncUser(db: Db, id: string, input: UpdateSyncUserIn
   return getSyncUser(db, id);
 }
 
-/** Deletes the user and, with them, their devices (their tokens stop working at once). */
+/**
+ * Deletes the user and, with them, their devices (their tokens stop working at once). An external
+ * user the source still returns comes back with the next refresh (without devices).
+ */
 export function deleteSyncUser(db: Db, id: string) {
   const { changes } = db.delete(syncUsers).where(eq(syncUsers.id, id)).run();
   if (changes === 0) throw notFound('No such user', 'user_not_found');

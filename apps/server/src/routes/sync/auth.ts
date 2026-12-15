@@ -1,15 +1,17 @@
 import type { FastifyInstance } from 'fastify';
 import { deviceLoginSchema, type DeviceLoginResult, type DeviceMe } from '@sync-link/protocol';
 import type { Db } from '../../db';
-import { DUMMY_HASH, verifyPassword } from '../../auth/password';
+import { DUMMY_HASH } from '../../auth/password';
+import { verifyUserPassword } from '../../auth/password-hashes';
 import { forbidden, parse, unauthorized } from '../../lib/errors';
 import type { LiveHub } from '../../live/hub';
 import { requireDevice } from '../../plugins/device-auth';
 import { deleteDevice, signInDevice } from '../../services/devices';
 import { findSyncUserByUsername } from '../../services/sync-users';
+import type { UserSource } from '../../services/user-source';
 
 /** Device sign-in on the sync port. */
-export async function syncAuthRoutes(app: FastifyInstance, { db, live }: { db: Db; live: LiveHub }) {
+export async function syncAuthRoutes(app: FastifyInstance, { db, live, userSource }: { db: Db; live: LiveHub; userSource: UserSource }) {
   app.post(
     '/sync/v1/login',
     {
@@ -26,9 +28,16 @@ export async function syncAuthRoutes(app: FastifyInstance, { db, live }: { db: D
     },
     async (req): Promise<DeviceLoginResult> => {
       const input = parse(deviceLoginSchema, req.body);
-      const user = findSyncUserByUsername(db, input.username);
-      // Unknown usernames are checked against a dummy hash, so both fail in the same time.
-      const ok = await verifyPassword(user?.passwordHash ?? DUMMY_HASH, input.password);
+      const check = async () => {
+        const user = findSyncUserByUsername(db, input.username);
+        // Unknown usernames are checked against a dummy hash, so both fail in the same time.
+        const ok = await verifyUserPassword(user?.passwordHash ?? DUMMY_HASH, input.password);
+        return { user, ok };
+      };
+      let { user, ok } = await check();
+      // A user just added to the user source, a changed password, a user enabled again there:
+      // fetch the users again (at most every 30 s) before saying no.
+      if ((!user || !ok || (!user.enabled && user.source === 'external')) && (await userSource.refreshForSignIn())) ({ user, ok } = await check());
       if (!user || !ok) {
         req.log.warn({ username: input.username, ip: req.ip }, 'failed device sign-in');
         throw unauthorized('Wrong username or password', 'wrong_login');

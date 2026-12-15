@@ -15,7 +15,9 @@ CREATE TABLE technicians (
   login VARCHAR(32) NOT NULL UNIQUE,
   full_name NVARCHAR(100) NOT NULL,
   region_id INT REFERENCES regions(id),
-  active BOOLEAN NOT NULL DEFAULT 1
+  active BOOLEAN NOT NULL DEFAULT 1,
+  -- bcrypt, set by the company's own app (the external user source of sync-link can use it)
+  password_hash VARCHAR(100)
 );
 
 CREATE TABLE customers (
@@ -63,9 +65,10 @@ CREATE TABLE audit_log (
 
 INSERT INTO regions (id, name) VALUES (1, 'North'), (2, 'South');
 
-INSERT INTO technicians (id, login, full_name, region_id) VALUES
-  (1, 'anna', 'Anna Berg', 1),
-  (2, 'ben', 'Ben Fischer', 2);
+-- Both passwords: password123
+INSERT INTO technicians (id, login, full_name, region_id, password_hash) VALUES
+  (1, 'anna', 'Anna Berg', 1, '$2b$10$gUmBmsc0o6OydvPrEIF2vO9SPhG1N4U0/5.vppljztDer9f40BA.2'),
+  (2, 'ben', 'Ben Fischer', 2, '$2b$10$uTKWf9JJ/9I9yTyxlEaoyO5M52w7a1DdsisE7yxEmv6MjxbohQHim');
 
 INSERT INTO customers (id, name, region_id, email, phone) VALUES
   (1, 'Bakery Miller', 1, 'info@bakery-miller.example', '+1 204 555 0101'),

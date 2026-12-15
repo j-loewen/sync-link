@@ -7,6 +7,7 @@ import { loadConfig } from '../src/config';
 import { openConfigDb } from '../src/db';
 import { buildAdminApp } from '../src/admin-app';
 import { LiveHub } from '../src/live/hub';
+import { UserSource } from '../src/services/user-source';
 import { createLogger } from '../src/logger';
 import { TargetDb } from '../src/target/target-db';
 import { client } from './helpers';
@@ -28,7 +29,8 @@ function fileConfig() {
 function adminApp(config: ReturnType<typeof loadConfig>, db: ReturnType<typeof openConfigDb>) {
   const log = createLogger(config);
   const target = new TargetDb(undefined, log);
-  return buildAdminApp(config, db, target, log, new LiveHub(db, target, log, { pollMs: 1000 }));
+  const live = new LiveHub(db, target, log, { pollMs: 1000 });
+  return buildAdminApp(config, db, target, log, { live, userSource: new UserSource(db, target, live, log) });
 }
 
 describe('cli', () => {

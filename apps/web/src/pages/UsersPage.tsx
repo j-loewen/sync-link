@@ -29,6 +29,7 @@ import { VariableInput } from '../components/VariableInput';
 import { timeAgo } from '../lib/format';
 import { useProfiles } from '../profiles';
 import { useCreateUser, useSaveVariables, useUsers, useVariables } from '../users';
+import { UserSourcePanel } from './UserSourcePanel';
 
 export function UsersPage() {
   const { t } = useTranslation();
@@ -39,12 +40,16 @@ export function UsersPage() {
         <Tabs.List mb="md">
           <Tabs.Tab value="users">{t('users.tabUsers')}</Tabs.Tab>
           <Tabs.Tab value="variables">{t('users.tabVariables')}</Tabs.Tab>
+          <Tabs.Tab value="source">{t('users.tabSource')}</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="users">
           <UserList />
         </Tabs.Panel>
         <Tabs.Panel value="variables">
           <VariablesEditor />
+        </Tabs.Panel>
+        <Tabs.Panel value="source">
+          <UserSourcePanel />
         </Tabs.Panel>
       </Tabs>
     </Stack>
@@ -94,9 +99,16 @@ function UserList() {
                 {users.data.map((u) => (
                   <Table.Tr key={u.id} style={{ cursor: 'pointer' }} onClick={() => void navigate({ to: '/users/$userId', params: { userId: u.id } })}>
                     <Table.Td>
-                      <Text size="sm" fw={500}>
-                        {u.username}
-                      </Text>
+                      <Group gap={6} wrap="nowrap">
+                        <Text size="sm" fw={500}>
+                          {u.username}
+                        </Text>
+                        {u.source === 'external' && (
+                          <Badge size="xs" variant="outline" color="grape">
+                            {t('users.external')}
+                          </Badge>
+                        )}
+                      </Group>
                     </Table.Td>
                     <Table.Td>
                       <Text size="sm">{u.displayName}</Text>
@@ -113,7 +125,11 @@ function UserList() {
                       <Text size="sm">{timeAgo(u.lastSeenAt) || '—'}</Text>
                     </Table.Td>
                     <Table.Td>
-                      {u.enabled ? (
+                      {u.missingSince ? (
+                        <Badge color="orange" variant="light">
+                          {t('users.missing')}
+                        </Badge>
+                      ) : u.enabled ? (
                         <Badge color="teal" variant="light">
                           {t('users.enabled')}
                         </Badge>

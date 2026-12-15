@@ -105,9 +105,17 @@ export const syncUsers = sqliteTable(
     id: text('id').primaryKey(),
     username: text('username').notNull(),
     displayName: text('display_name').notNull().default(''),
+    /**
+     * argon2id for local users; for external users the hash from the user source (bcrypt, argon2,
+     * sha256: see auth/password-hashes.ts).
+     */
     passwordHash: text('password_hash').notNull(),
     /** Disabled users' devices can neither sign in nor sync. */
     enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+    /** local: managed in the web UI; external: imported from the user source query (read-only but the profile). */
+    source: text('source', { enum: ['local', 'external'] }).notNull().default('local'),
+    /** External users the source no longer returns: disabled since then (they come back if it returns them again). */
+    missingSince: integer('missing_since', { mode: 'timestamp_ms' }),
     /** Values of the user variables, by name. */
     variables: text('variables', { mode: 'json' }).$type<Record<string, string | number | boolean | null>>().notNull().default({}),
     /** What the user's devices get; none = they can sign in but not sync. */

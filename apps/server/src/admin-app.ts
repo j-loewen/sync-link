@@ -14,10 +14,11 @@ import authPlugin from './plugins/auth';
 import { authRoutes } from './routes/auth';
 import { databaseRoutes } from './routes/database';
 import { userRoutes } from './routes/users';
+import { userSourceRoutes } from './routes/user-source';
 import { profileRoutes } from './routes/profiles';
 import { conflictRoutes } from './routes/conflicts';
 import { trackingRoutes } from './routes/tracking';
-import type { LiveHub } from './live/hub';
+import type { AppServices } from './app-services';
 import type { TargetDb } from './target/target-db';
 import { childLogger, type Logger } from './logger';
 
@@ -35,7 +36,7 @@ const CSP = [
 ].join('; ');
 
 /** The admin listener (ADMIN_PORT): the web UI and its JSON API under /api. Devices never use it. */
-export async function buildAdminApp(config: AppConfig, db: Db, target: TargetDb, log: Logger, live: LiveHub) {
+export async function buildAdminApp(config: AppConfig, db: Db, target: TargetDb, log: Logger, { live, userSource }: AppServices) {
   const app = Fastify({
     loggerInstance: childLogger(log, 'admin'),
     trustProxy: config.trustProxy,
@@ -62,6 +63,7 @@ export async function buildAdminApp(config: AppConfig, db: Db, target: TargetDb,
   await app.register(authRoutes, { db, config });
   await app.register(databaseRoutes, { target });
   await app.register(userRoutes, { db, live });
+  await app.register(userSourceRoutes, { userSource });
   await app.register(profileRoutes, { db, target, live });
   await app.register(trackingRoutes, { db, target, live });
   await app.register(conflictRoutes, { db, target });

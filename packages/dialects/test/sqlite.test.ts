@@ -157,3 +157,34 @@ describe('sqlite: filters', () => {
     expect((await d.previewRows({ table: customers, columns: ['id'], orderBy: ['id'], filter: filter(['region_id = ', ''], [null]), limit: 10 })).matching).toBe(0);
   });
 });
+
+describe('sqlite: admin queries (external user source)', () => {
+  it('returns columns and rows, at most the limit', async () => {
+    const d = await open(sampleDb());
+    const all = await d.runQuery('SELECT login AS username, password_hash, region_id FROM technicians ORDER BY id', 10);
+    expect(all.columns).toEqual(['username', 'password_hash', 'region_id']);
+    expect(all.rows.map((r) => r[0])).toEqual(['anna', 'ben']);
+    expect(all.truncated).toBe(false);
+    const one = await d.runQuery('SELECT login FROM technicians ORDER BY id', 1);
+    expect(one).toEqual({ columns: ['login'], rows: [['anna']], truncated: true });
+  });
+
+  it('refuses anything that is not one read-only query', async () => {
+    const file = sampleDb();
+    const d = await open(file);
+    for (const sql of [
+      'DELETE FROM technicians',
+      'SELECT 1; DELETE FROM technicians',
+      'UPDATE technicians SET active = 0 RETURNING login',
+      'CREATE TABLE x (a)',
+      'SELECT nope FROM technicians',
+      'SELECT login FROM technicians WHERE id = ?',
+      'not sql at all',
+    ]) {
+      await expect(d.runQuery(sql, 10), sql).rejects.toMatchObject({ code: 'query_invalid' });
+    }
+    const db = new Database(file);
+    expect(db.prepare('SELECT count(*) FROM technicians').pluck().get()).toBe(2);
+    db.close();
+  });
+});

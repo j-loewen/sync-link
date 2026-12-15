@@ -8,7 +8,8 @@ export class DialectError extends Error {
   constructor(
     /**
      * The database's: db_not_found, db_access, db_invalid, db_unavailable.
-     * The request's: filter_invalid (the admin's filter SQL), table_missing, no_primary_key.
+     * The request's: filter_invalid (the admin's filter SQL), query_invalid (the admin's query), table_missing,
+     * no_primary_key.
      * A write session's: write_failed (the database refused one change: constraint, trigger, ...).
      */
     readonly code: string,
@@ -150,6 +151,15 @@ export interface PreviewQuery {
   limit: number;
 }
 
+/** What an admin's query returned (QueryRows). */
+export interface QueryResult {
+  columns: string[];
+  /** Values in the order of `columns`, as the driver returns them. */
+  rows: unknown[][];
+  /** More rows than the limit: only the first ones are in `rows`. */
+  truncated: boolean;
+}
+
 export interface PreviewRows {
   /** Values in the order of `columns`, as the driver returns them. */
   rows: unknown[][];
@@ -184,6 +194,13 @@ export interface Dialect {
   checkFilter(table: TableRef, filter: SqlFilter): Promise<string | null>;
   /** The first rows of a table that match a filter, and counts. Throws DialectError filter_invalid for a bad filter. */
   previewRows(query: PreviewQuery): Promise<PreviewRows>;
+
+  /**
+   * Runs a query the admin wrote (the external user source), read-only: at most `limit` rows.
+   * Throws DialectError query_invalid when it does not run, is more than one statement, returns
+   * no rows (not a query) or would write.
+   */
+  runQuery(sql: string, limit: number): Promise<QueryResult>;
 
   /** Rows of a table after a key, in key order, that match the filter. Values in the order of `columns`. */
   snapshotRows(query: SnapshotQuery): Promise<unknown[][]>;

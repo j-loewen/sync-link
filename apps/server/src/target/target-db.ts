@@ -7,7 +7,7 @@ import { childLogger, type Logger } from '../logger';
 /** Retry interval while the target database is not usable (it may come up after sync-link). */
 const RETRY_MS = 30_000;
 /** DialectError codes caused by the request (400), not by the database (503). */
-const REQUEST_CODES = new Set(['table_missing', 'no_primary_key']);
+const REQUEST_CODES = new Set(['table_missing', 'no_primary_key', 'query_invalid']);
 
 /** How long the database structure is reused (the profile editor validates on every change). */
 const SCHEMA_TTL_MS = 30_000;

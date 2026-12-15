@@ -9,6 +9,7 @@ import { loadConfig } from '../src/config';
 import { openConfigDb } from '../src/db';
 import { createLogger } from '../src/logger';
 import { LiveHub, type LiveOptions } from '../src/live/hub';
+import { UserSource } from '../src/services/user-source';
 import { buildSyncApp } from '../src/sync-app';
 import { TargetDb } from '../src/target/target-db';
 
@@ -21,15 +22,17 @@ export async function makeApps(env: Record<string, string> = {}, liveOptions: Pa
   const target = new TargetDb(config.targetDb, log);
   await target.check();
   const live = new LiveHub(db, target, log, { pollMs: config.livePollMs, ...liveOptions });
-  const admin = await buildAdminApp(config, db, target, log, live);
-  const sync = await buildSyncApp(config, db, target, log, live);
+  const userSource = new UserSource(db, target, live, log);
+  const admin = await buildAdminApp(config, db, target, log, { live, userSource });
+  const sync = await buildSyncApp(config, db, target, log, { live, userSource });
   const close = async () => {
+    userSource.stop();
     await Promise.all([admin.close(), sync.close()]);
     await target.close();
     db.$client.close();
     fs.rmSync(dataDir, { recursive: true, force: true });
   };
-  return { admin, sync, db, config, target, live, close };
+  return { admin, sync, db, config, target, live, userSource, close };
 }
 
 /** A browser-like client of the admin port: keeps its session cookie and sends the CSRF header. */

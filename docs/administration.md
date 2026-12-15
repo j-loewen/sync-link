@@ -42,6 +42,52 @@ never to the web UI. A disabled user's devices can neither sign in nor synchroni
 them, `{{user.id}}`, `{{user.username}}` and `{{user.displayName}}` are always available. A value
 can stay unset. Removing a variable, or changing its type, deletes the values that no longer fit.
 
+### User source
+
+**Users → User source** takes the users from another application's table instead of typing them
+in. Enter one read-only `SELECT` on the target database. Its columns, by name (case ignored;
+rename with `AS`), are:
+
+| Column | |
+|---|---|
+| `username` | Required. What users type to sign in (1–64 characters, e-mail addresses are fine). |
+| `password_hash` | Required. bcrypt (`$2a$`/`$2b$`/`$2y$`), argon2 (`$argon2id$`, ...) or SHA-256 as 64 hex digits. |
+| `password_salt` | Optional, for SHA-256 only: the hash is then SHA-256 of salt + password. |
+| `display_name` | Optional. |
+| `enabled` | Optional: 1/0, true/false, yes/no. Missing or NULL: enabled. |
+| *a user variable's name* | Fills that variable, converted to its type (a value that does not fit stays unset). |
+
+Other columns are ignored. With the sample database:
+
+```sql
+SELECT login AS username, password_hash, full_name AS display_name,
+       active AS enabled, region_id
+FROM technicians
+```
+
+**Test query** shows what would be imported, without the password hashes, and what is wrong.
+**Save and refresh** imports the users. They are refreshed again on a timer (every 15 minutes by
+default), with **Refresh now**, and when a sign-in fails (at most every 30 seconds), so a new user
+or a changed password works right away. Sign-ins and syncs use the imported copy, so devices keep
+working while the database is down.
+
+- Imported users are marked *external*. Name, password, status and variables come from the source;
+  only their sync profile is set in sync-link. New ones get the profile chosen under **Profile of
+  new users**.
+- A user the query no longer returns is **disabled**, not deleted: devices, profile and history
+  stay. If the query returns them again, they are enabled again. You can delete a disabled user,
+  but if the source still returns them, they come back with the next refresh (without devices).
+- A refresh changes **nothing** when the query fails, misses a required column, returns more
+  than 50,000 rows or suddenly returns no rows at all. A broken query or an emptied table must
+  not lock everyone out. The page shows the error until a refresh works again.
+- A local user with the same name wins: that source row is skipped.
+- Turning the source off disables all imported users.
+- Changed values and profiles reach the users' devices at once (live notifications), and disabled
+  users are disconnected.
+
+The query runs with sync-link's database account. Give that account read access to the table, but
+keep the query to the columns sync-link needs.
+
 ## Sync profiles
 
 A **sync profile** says what a user's devices get: which tables and columns, which rows, and which

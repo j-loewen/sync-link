@@ -9,6 +9,7 @@ import { errorMessage } from '../api';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { DevicesTable } from '../components/DevicesTable';
 import { VariableInput } from '../components/VariableInput';
+import { dateTime } from '../lib/format';
 import { useProfiles } from '../profiles';
 import { useDeleteUser, useDevices, useUpdateUser, useUser, useVariables } from '../users';
 
@@ -31,7 +32,7 @@ export function UserPage({ userId }: { userId: string }) {
         <>
           <Title order={2}>{user.data.displayName || user.data.username}</Title>
           <ProfileCard key={user.data.id} user={user.data} />
-          <PasswordCard userId={user.data.id} />
+          {user.data.source === 'local' && <PasswordCard userId={user.data.id} />}
           <Card withBorder>
             <Title order={4} mb="sm">
               {t('users.devices')}
@@ -58,10 +59,12 @@ function ProfileCard({ user }: { user: SyncUserDto }) {
   // Saved elsewhere (e.g. a variable was removed): show the new state.
   useEffect(() => setValues(user.variables), [user.variables]);
 
+  const external = user.source === 'external';
   const submit = (e: FormEvent) => {
     e.preventDefault();
     update.mutate(
-      { username, displayName, enabled, variables: values, profileId },
+      // An external user's other fields come from the user source.
+      external ? { profileId } : { username, displayName, enabled, variables: values, profileId },
       { onSuccess: () => notifications.show({ color: 'teal', message: t('users.saved') }) },
     );
   };
@@ -70,12 +73,26 @@ function ProfileCard({ user }: { user: SyncUserDto }) {
       <form onSubmit={submit}>
         <Stack>
           <Title order={4}>{t('users.profile')}</Title>
+          {external && (
+            <Alert color={user.missingSince ? 'orange' : 'grape'} variant="light">
+              {user.missingSince ? t('users.missingHint', { time: dateTime(user.missingSince) }) : t('users.externalHint')}
+            </Alert>
+          )}
           {update.isError && <Alert color="red">{errorMessage(update.error)}</Alert>}
           <SimpleGrid cols={{ base: 1, sm: 2 }}>
-            <TextInput label={t('users.username')} description={t('users.usernameHint')} required minLength={3} maxLength={32} value={username} onChange={(e) => setUsername(e.currentTarget.value)} />
-            <TextInput label={t('users.displayName')} maxLength={100} value={displayName} onChange={(e) => setDisplayName(e.currentTarget.value)} />
+            <TextInput
+              label={t('users.username')}
+              description={external ? undefined : t('users.usernameHint')}
+              required
+              minLength={external ? undefined : 3}
+              maxLength={external ? undefined : 32}
+              disabled={external}
+              value={username}
+              onChange={(e) => setUsername(e.currentTarget.value)}
+            />
+            <TextInput label={t('users.displayName')} maxLength={100} disabled={external} value={displayName} onChange={(e) => setDisplayName(e.currentTarget.value)} />
           </SimpleGrid>
-          <Switch label={t('users.enabledLabel')} description={t('users.enabledHint')} checked={enabled} onChange={(e) => setEnabled(e.currentTarget.checked)} />
+          <Switch label={t('users.enabledLabel')} description={t('users.enabledHint')} disabled={external} checked={enabled} onChange={(e) => setEnabled(e.currentTarget.checked)} />
           <Select
             label={t('users.profile')}
             description={t('users.profileHint')}
@@ -90,7 +107,7 @@ function ProfileCard({ user }: { user: SyncUserDto }) {
           {variables.data && variables.data.length > 0 ? (
             <SimpleGrid cols={{ base: 1, sm: 2 }}>
               {variables.data.map((def) => (
-                <VariableInput key={def.name} def={def} value={values[def.name]} onChange={(v) => setValues((cur) => ({ ...cur, [def.name]: v }))} />
+                <VariableInput key={def.name} def={def} disabled={external} value={values[def.name]} onChange={(v) => setValues((cur) => ({ ...cur, [def.name]: v }))} />
               ))}
             </SimpleGrid>
           ) : (
@@ -164,7 +181,7 @@ function DeleteCard({ user }: { user: SyncUserDto }) {
         <Stack gap={2}>
           <Text fw={600}>{t('users.delete')}</Text>
           <Text size="sm" c="dimmed">
-            {t('users.deleteHint')}
+            {user.source === 'external' ? t('users.deleteExternalHint') : t('users.deleteHint')}
           </Text>
         </Stack>
         <Button color="red" variant="light" onClick={() => setAsking(true)}>

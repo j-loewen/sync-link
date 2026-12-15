@@ -60,6 +60,10 @@ export interface SyncUserDto {
   username: string;
   displayName: string;
   enabled: boolean;
+  /** external: imported from the user source; only its profile can be changed here. */
+  source: 'local' | 'external';
+  /** External users the source no longer returns (disabled since then). */
+  missingSince: string | null;
   variables: Record<string, VariableValue>;
   profileId: string | null;
   deviceCount: number;

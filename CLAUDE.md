@@ -26,7 +26,7 @@ apps/server/src/   index.ts (starts both listeners, or runs a cli.ts command), a
                    web UI + /api), sync-app.ts (SYNC_PORT: /sync device protocol), config.ts (all env vars),
                    db/ (config DB), auth/ (passwords, sessions), plugins/, routes/, services/
                    (services/sync.ts = handshake, snapshot, pull; push.ts = applying device changes;
-                   conflicts.ts = the manual conflict queue), live/hub.ts (WebSocket notifications:
+                   conflicts.ts = the manual conflict queue; user-source.ts = users imported from a query), live/hub.ts (WebSocket notifications:
                    change poller, admin events; routes call it after changes devices must hear about)
 apps/server/test/  vitest; helpers.ts has makeApps() and a browser-like client(); fake-device.ts follows
                    the client contract in memory (sync-pull.test.ts compares it with the database)

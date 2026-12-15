@@ -10,6 +10,7 @@ import {
   type Dialect,
   type PreviewQuery,
   type PreviewRows,
+  type QueryResult,
   type RecordedChange,
   type RecordedChanges,
   type SnapshotQuery,
@@ -188,6 +189,41 @@ export class SqliteDialect implements Dialect {
         const total = filter ? (db.prepare(`SELECT count(*) FROM ${from}`).pluck().get() as number) : matching;
         return { rows, matching, total };
       });
+    });
+  }
+
+  async runQuery(sql: string, limit: number): Promise<QueryResult> {
+    return this.locked(async (db) => {
+      let stmt: Database.Statement;
+      try {
+        stmt = db.prepare(sql);
+      } catch (err) {
+        if ((err as { code?: string }).code === 'SQLITE_ERROR' || err instanceof RangeError || err instanceof TypeError) {
+          throw new DialectError('query_invalid', (err as Error).message, { cause: err });
+        }
+        throw explain(err, this.target);
+      }
+      if (!stmt.readonly) throw new DialectError('query_invalid', 'The query must only read data');
+      if (!stmt.reader) throw new DialectError('query_invalid', 'The statement returns no rows: it must be a SELECT');
+      try {
+        const columns = stmt.columns().map((c) => c.name);
+        const rows: unknown[][] = [];
+        let truncated = false;
+        for (const row of stmt.raw(true).iterate() as IterableIterator<unknown[]>) {
+          if (rows.length === limit) {
+            truncated = true;
+            break;
+          }
+          rows.push(row);
+        }
+        return { columns, rows, truncated };
+      } catch (err) {
+        // Placeholders the admin wrote themselves, a function that fails at run time, ...
+        if ((err as { code?: string }).code?.startsWith('SQLITE_ERROR') || err instanceof RangeError || err instanceof TypeError) {
+          throw new DialectError('query_invalid', (err as Error).message, { cause: err });
+        }
+        throw explain(err, this.target);
+      }
     });
   }
 

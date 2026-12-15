@@ -7,6 +7,7 @@ import { loadConfig } from './config';
 import { checkDataDir } from './data-dir';
 import { openConfigDb } from './db';
 import { LiveHub } from './live/hub';
+import { UserSource } from './services/user-source';
 import { buildSyncApp } from './sync-app';
 import { TargetDb } from './target/target-db';
 import { createLogger } from './logger';
@@ -29,14 +30,17 @@ const db = openConfigDb(config.configDbPath);
 const log = createLogger(config);
 const target = new TargetDb(config.targetDb, log);
 const live = new LiveHub(db, target, log, { pollMs: config.livePollMs });
-const admin = await buildAdminApp(config, db, target, log, live);
-const sync = await buildSyncApp(config, db, target, log, live);
+const userSource = new UserSource(db, target, live, log);
+const services = { live, userSource };
+const admin = await buildAdminApp(config, db, target, log, services);
+const sync = await buildSyncApp(config, db, target, log, services);
 
 let closing = false;
 async function shutdown(signal: string) {
   if (closing) return;
   closing = true;
   admin.log.info(`${signal} received, shutting down`);
+  userSource.stop();
   await Promise.allSettled([sync.close(), admin.close()]);
   await target.close();
   db.$client.close();
@@ -50,4 +54,6 @@ await sync.listen({ host: config.host, port: config.syncPort });
 admin.log.info(`Data in ${config.dataDir}`);
 // Connects to the target database, and keeps retrying while it is not usable.
 await target.start();
+// Imports the users of the user source (if one is set up), then keeps them fresh.
+userSource.start();
 if (!config.webDist) admin.log.info('No web build found: the admin port serves the API only (use the Vite dev server)');

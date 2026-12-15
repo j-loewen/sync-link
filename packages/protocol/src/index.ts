@@ -8,6 +8,7 @@ export * from './admin-conflicts';
 export * from './admin-database';
 export * from './admin-tracking';
 export * from './admin-users';
+export * from './admin-user-source';
 export * from './health';
 export * from './logical-types';
 export * from './profile';
