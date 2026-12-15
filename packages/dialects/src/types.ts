@@ -27,6 +27,8 @@ export interface TableRef {
 
 /** A value bound to a filter variable. */
 export type FilterParam = string | number | boolean | null;
+/** A value bound to a query: filter variables, keys. */
+export type SqlValue = FilterParam | bigint | Uint8Array;
 
 /**
  * A row filter (SQL condition) split at its variables: `sql.length === params.length + 1`. Each
@@ -34,7 +36,48 @@ export type FilterParam = string | number | boolean | null;
  */
 export interface SqlFilter {
   sql: string[];
-  params: FilterParam[];
+  params: SqlValue[];
+}
+
+/** A page of a table's rows in key order, for a device's snapshot. */
+export interface SnapshotQuery {
+  table: TableRef;
+  /** Columns to return (the key columns among them). */
+  columns: string[];
+  /** Primary key columns, in key order. */
+  key: string[];
+  /** Key of the last row of the previous page; null: from the start. */
+  after: SqlValue[] | null;
+  filter: SqlFilter | null;
+  limit: number;
+}
+
+/** A table whose recorded changes a device gets. */
+export interface ChangeQuery {
+  table: TableRef;
+  columns: string[];
+  key: string[];
+  filter: SqlFilter | null;
+}
+
+export interface RecordedChange {
+  /** Index into the queried tables. */
+  table: number;
+  version: number;
+  /** Device that made the change through sync-link; null: anyone else. */
+  origin: string | null;
+  /** Key values, in key order. */
+  key: unknown[];
+  /** Current values of the columns, null when the row is gone or does not match the filter (any more). */
+  row: unknown[] | null;
+}
+
+export interface RecordedChanges {
+  /** In version order. */
+  changes: RecordedChange[];
+  /** Version of the last change returned, else the `after` asked for. */
+  cursor: number;
+  more: boolean;
 }
 
 export interface PreviewQuery {
@@ -81,6 +124,14 @@ export interface Dialect {
   checkFilter(table: TableRef, filter: SqlFilter): Promise<string | null>;
   /** The first rows of a table that match a filter, and counts. Throws DialectError filter_invalid for a bad filter. */
   previewRows(query: PreviewQuery): Promise<PreviewRows>;
+
+  /** Rows of a table after a key, in key order, that match the filter. Values in the order of `columns`. */
+  snapshotRows(query: SnapshotQuery): Promise<unknown[][]>;
+  /**
+   * Changes recorded after a version in any of the tables (untracked ones have none), the oldest
+   * first, at most `limit`, read consistently (one read transaction), each with the row as it is now.
+   */
+  readChanges(tables: ChangeQuery[], after: number, limit: number): Promise<RecordedChanges>;
 
   /** sync-link's change tracking objects and their state. Never changes anything. */
   trackingStatus(): Promise<TrackingInfo>;

@@ -93,6 +93,8 @@ An `INTEGER PRIMARY KEY` column is SQLite's row id: the database assigns it ("au
 - sync-link's own writes carry the device they came from (in `_sl_state.origin`, set and cleared
   inside sync-link's transaction), so a device is not sent its own changes back.
 - A deleted row stays in its tracking table as "deleted", so devices learn about the delete.
+- Installing or repairing a table takes a counter value of its own (`since_version`): devices see
+  that the table's earlier changes may be incomplete and load it again.
 
 Things to know:
 

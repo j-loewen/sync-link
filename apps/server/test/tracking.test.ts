@@ -77,20 +77,21 @@ describe('change tracking', () => {
   it('installs, records changes of other applications, and repairs', async () => {
     const { browser, other } = await signedIn();
     const installed = (await browser.post('/api/tracking/install', { tables: [{ name: 'regions' }, { name: 'customers' }] })).json() as TrackingOverview;
-    expect(installed).toMatchObject({ installed: true, version: 0 });
+    // Each install takes a version (its sinceVersion).
+    expect(installed).toMatchObject({ installed: true, version: 2 });
     expect(state(installed, 'regions')).toBe('ok');
     expect(state(installed, 'products')).toBe('not_tracked');
 
     const app = other();
     app.prepare(`UPDATE regions SET name = 'Far North' WHERE id = 1`).run();
     const after = (await browser.get('/api/tracking')).json() as TrackingOverview;
-    expect(after.version).toBe(1);
+    expect(after.version).toBe(3);
     expect(after.tables.find((t) => t.name === 'regions')?.lastChangeAt).not.toBeNull();
 
     app.exec('DROP TRIGGER _sl_ins_customers');
     expect(state((await browser.get('/api/tracking')).json(), 'customers')).toBe('triggers_missing');
     const repaired = (await browser.post('/api/tracking/install', { tables: [{ name: 'customers' }] })).json() as TrackingOverview;
-    expect(repaired.tables.find((t) => t.name === 'customers')).toMatchObject({ state: 'ok', sinceVersion: 1 });
+    expect(repaired.tables.find((t) => t.name === 'customers')).toMatchObject({ state: 'ok', sinceVersion: 4 });
   });
 
   it('explains tables it cannot track', async () => {

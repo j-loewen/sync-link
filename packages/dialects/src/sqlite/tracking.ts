@@ -100,8 +100,9 @@ function ensureBase(db: Database.Database) {
   db.prepare(`INSERT OR REPLACE INTO "_sl_meta" ("key", "value") VALUES ('objects_version', ?)`).run(String(OBJECTS_VERSION));
 }
 
+/** The highest version in use: recorded changes, and the versions tables were installed at. */
 function highestRecorded(db: Database.Database): number {
-  let highest = 0;
+  let highest = (db.prepare('SELECT max("since_version") FROM "_sl_tables"').pluck().get() as number | null) ?? 0;
   for (const r of db.prepare('SELECT "track_key" FROM "_sl_tables"').all() as { track_key: string }[]) {
     const track = names(r.track_key).track;
     if (!exists(db, 'table', track)) continue;
@@ -154,7 +155,9 @@ export function installTracking(db: Database.Database, table: TableRef) {
     db.exec(`CREATE INDEX ${quote(n.index)} ON ${quote(n.track)} ("_sl_version")`);
     for (const trigger of triggerSql(name, key, pk.map((c) => c.name))) db.exec(trigger.sql);
 
-    const version = db.prepare('SELECT "version" FROM "_sl_state" WHERE "id" = 1').pluck().get() as number;
+    // Every (re)installation gets a version of its own: devices see from `sinceVersion` that changes
+    // may have been missed (writes while the triggers were missing) and load the table again.
+    const version = db.prepare('UPDATE "_sl_state" SET "version" = "version" + 1 WHERE "id" = 1 RETURNING "version"').pluck().get() as number;
     db.prepare(
       'INSERT OR REPLACE INTO "_sl_tables" ("table_name", "track_key", "key_columns", "since_version", "installed_at") VALUES (?, ?, ?, ?, ?)',
     ).run(name, key, JSON.stringify(pk.map((c) => c.name)), version, now());

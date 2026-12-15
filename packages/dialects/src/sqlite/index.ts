@@ -2,7 +2,20 @@ import fs from 'node:fs';
 // "better-sqlite3" is an alias of better-sqlite3-multiple-ciphers: prebuilt binaries, no install script.
 import Database from 'better-sqlite3';
 import type { DbColumn, DbForeignKey, DbSchema, DbTable, TrackingInfo } from '@sync-link/protocol';
-import { DialectError, META_PREFIX, type Dialect, type FilterParam, type PreviewQuery, type PreviewRows, type SqlFilter, type TableRef } from '../types';
+import {
+  DialectError,
+  META_PREFIX,
+  type ChangeQuery,
+  type Dialect,
+  type PreviewQuery,
+  type PreviewRows,
+  type RecordedChange,
+  type RecordedChanges,
+  type SnapshotQuery,
+  type SqlFilter,
+  type SqlValue,
+  type TableRef,
+} from '../types';
 import * as tracking from './tracking';
 import { sqliteLogicalType } from './types';
 
@@ -158,6 +171,58 @@ export class SqliteDialect implements Dialect {
     });
   }
 
+  async snapshotRows({ table, columns, key, after, filter, limit }: SnapshotQuery): Promise<unknown[][]> {
+    const db = await this.open();
+    const where = [filter ? condition(filter) : null, after ? `(${key.map(quote).join(', ')}) > (${key.map(() => '?').join(', ')})` : null].filter((w) => w !== null);
+    const sql =
+      `SELECT ${columns.map(quote).join(', ')} FROM ${tableName(table)}` +
+      (where.length > 0 ? ` WHERE ${where.join(' AND ')}` : '') +
+      ` ORDER BY ${key.map(quote).join(', ')} LIMIT ?`;
+    return this.read(() =>
+      readOnly(db.prepare(sql))
+        .raw(true)
+        .safeIntegers(true)
+        .all(...(filter ? params(filter) : []), ...bind(after ?? []), limit) as unknown[][],
+    );
+  }
+
+  async readChanges(tables: ChangeQuery[], after: number, limit: number): Promise<RecordedChanges> {
+    const db = await this.open();
+    return this.read(() =>
+      db.transaction(() => {
+        const found: RecordedChange[] = [];
+        let full = false;
+        const registered = db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '_sl_tables'`).get() !== undefined;
+        tables.forEach((q, index) => {
+          const trackKey = registered ? (db.prepare('SELECT "track_key" FROM "_sl_tables" WHERE "table_name" = ?').pluck().get(q.table.name) as string | undefined) : undefined;
+          if (trackKey === undefined) return;
+          const track = quote(`${META_PREFIX}track_${trackKey}`);
+          const k = q.key.length;
+          const match = q.filter ? `CASE WHEN ${condition(q.filter)} THEN 1 ELSE 0 END` : '1';
+          // The filter runs on the table alone (a subquery), so its column names stay unambiguous.
+          const sql =
+            `SELECT tr."_sl_version", tr."_sl_origin", ${q.key.map((c) => `tr.${quote(c)}`).join(', ')}, d."_sl_match", ${q.columns.map((_, i) => `d."c${i}"`).join(', ')} ` +
+            `FROM ${track} tr LEFT JOIN (SELECT ${q.columns.map((c, i) => `${quote(c)} AS "c${i}"`).join(', ')}, ` +
+            `${q.key.map((c, i) => `${quote(c)} AS "k${i}"`).join(', ')}, ${match} AS "_sl_match" FROM ${tableName(q.table)}) d ` +
+            `ON ${q.key.map((c, i) => `d."k${i}" IS tr.${quote(c)}`).join(' AND ')} ` +
+            `WHERE tr."_sl_version" > ? ORDER BY tr."_sl_version" LIMIT ?`;
+          const rows = readOnly(db.prepare(sql))
+            .raw(true)
+            .safeIntegers(true)
+            .all(...(q.filter ? params(q.filter) : []), after, limit) as unknown[][];
+          if (rows.length === limit) full = true;
+          for (const r of rows) {
+            const matches = r[2 + k] !== null && Number(r[2 + k]) === 1;
+            found.push({ table: index, version: Number(r[0]), origin: (r[1] as string | null) ?? null, key: r.slice(2, 2 + k), row: matches ? r.slice(3 + k) : null });
+          }
+        });
+        found.sort((a, b) => a.version - b.version);
+        const changes = found.slice(0, limit);
+        return { changes, cursor: changes.at(-1)?.version ?? after, more: found.length > limit || full };
+      })(),
+    );
+  }
+
   async trackingStatus(): Promise<TrackingInfo> {
     const db = await this.open();
     return this.write(() => tracking.trackingStatus(db));
@@ -220,8 +285,10 @@ const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
 const tableName = (t: TableRef) => (t.schema ? `${quote(t.schema)}.${quote(t.name)}` : quote(t.name));
 /** The filter in parentheses; on lines of its own, so a trailing -- comment cannot swallow the parenthesis. */
 const condition = (f: SqlFilter) => `(\n${f.sql.join('?')}\n)`;
-/** SQLite has no booleans. */
-const params = (f: SqlFilter) => f.params.map((v: FilterParam) => (typeof v === 'boolean' ? (v ? 1 : 0) : v));
+/** SQLite has no booleans; the driver wants Buffers for bytes. */
+const bind = (values: SqlValue[]) =>
+  values.map((v) => (typeof v === 'boolean' ? (v ? 1 : 0) : v instanceof Uint8Array && !Buffer.isBuffer(v) ? Buffer.from(v.buffer, v.byteOffset, v.byteLength) : v));
+const params = (f: SqlFilter) => bind(f.params);
 
 /** Filters only read: a statement that would write is refused before it runs. */
 function readOnly(stmt: Database.Statement): Database.Statement {

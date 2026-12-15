@@ -27,7 +27,7 @@ export function DevicesTable({ devices, showUser }: { devices: DeviceDto[]; show
   }
   return (
     <>
-      <Table.ScrollContainer minWidth={640}>
+      <Table.ScrollContainer minWidth={720}>
         <Table highlightOnHover verticalSpacing={6}>
           <Table.Thead>
             <Table.Tr>
@@ -35,6 +35,7 @@ export function DevicesTable({ devices, showUser }: { devices: DeviceDto[]; show
               {showUser && <Table.Th>{t('devices.user')}</Table.Th>}
               <Table.Th>{t('devices.platform')}</Table.Th>
               <Table.Th>{t('devices.lastSeen')}</Table.Th>
+              <Table.Th>{t('devices.lastSync')}</Table.Th>
               <Table.Th>{t('devices.status')}</Table.Th>
               <Table.Th w={40} />
             </Table.Tr>
@@ -60,6 +61,19 @@ export function DevicesTable({ devices, showUser }: { devices: DeviceDto[]; show
                 <Table.Td>
                   <Tooltip label={[dateTime(d.lastSeenAt), d.lastIp].filter(Boolean).join(' · ')} disabled={!d.lastSeenAt}>
                     <Text size="sm">{timeAgo(d.lastSeenAt) || t('devices.never')}</Text>
+                  </Tooltip>
+                </Table.Td>
+                <Table.Td>
+                  <Tooltip
+                    label={[
+                      dateTime(d.lastSyncAt),
+                      d.synced && t('devices.syncedVersion', { profile: d.synced.profileName ?? t('devices.deletedProfile'), version: d.synced.version }),
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                    disabled={!d.lastSyncAt}
+                  >
+                    <Text size="sm">{timeAgo(d.lastSyncAt) || t('devices.never')}</Text>
                   </Tooltip>
                 </Table.Td>
                 <Table.Td>

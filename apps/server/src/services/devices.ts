@@ -2,14 +2,18 @@ import { randomUUID } from 'node:crypto';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import type { DeviceDto, UpdateDeviceInput } from '@sync-link/protocol';
 import type { Db } from '../db';
-import { devices, syncUsers, type DeviceRow, type SyncUserRow } from '../db/schema';
+import { devices, profiles, syncUsers, type DeviceRow, type SyncUserRow } from '../db/schema';
 import { forbidden, notFound, unauthorized } from '../lib/errors';
 import { hashToken, newToken } from '../lib/tokens';
 
 const listQuery = (db: Db) =>
-  db.select({ device: devices, username: syncUsers.username }).from(devices).innerJoin(syncUsers, eq(syncUsers.id, devices.userId));
+  db
+    .select({ device: devices, username: syncUsers.username, profileName: profiles.name })
+    .from(devices)
+    .innerJoin(syncUsers, eq(syncUsers.id, devices.userId))
+    .leftJoin(profiles, eq(profiles.id, devices.syncedProfileId));
 
-function toDto({ device: d, username }: { device: DeviceRow; username: string }): DeviceDto {
+function toDto({ device: d, username, profileName }: { device: DeviceRow; username: string; profileName: string | null }): DeviceDto {
   return {
     id: d.id,
     userId: d.userId,
@@ -22,6 +26,8 @@ function toDto({ device: d, username }: { device: DeviceRow; username: string })
     createdAt: d.createdAt.toISOString(),
     lastSeenAt: d.lastSeenAt?.toISOString() ?? null,
     lastIp: d.lastIp,
+    synced: d.syncedProfileId !== null && d.syncedVersion !== null ? { profileId: d.syncedProfileId, profileName, version: d.syncedVersion } : null,
+    lastSyncAt: d.lastSyncAt?.toISOString() ?? null,
   };
 }
 

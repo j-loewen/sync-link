@@ -78,12 +78,12 @@ Signs the device out (`204`); its token stops working.
 | 403 | `device_blocked` | The admin blocked this device | Stop syncing; tell the user |
 | 403 | `user_disabled` | The admin disabled the user | Stop syncing; tell the user |
 
-Handshake, push, pull and live notifications follow in milestones 7–9 (see [roadmap.md](roadmap.md)).
+Push and live notifications follow in milestones 8–9 (see [roadmap.md](roadmap.md)).
 
 ## Device schema
 
 What a device database holds is published from the user's sync profile as numbered versions. The
-handshake (coming with the pull protocol) tells a device which operations take it from its version
+handshake ([Getting data](#getting-data)) tells a device which operations take it from its version
 to the current one. Types: `packages/protocol/src/schema.ts`.
 
 ### Tables and columns
@@ -135,3 +135,136 @@ A client that meets an `op` it does not know, or an operation that does not fit 
 its synchronized tables and starts again from an empty schema; it pushes its pending changes first.
 `packages/protocol/fixtures/schema-ops.json` holds conformance cases: applying `ops` to `from`
 must give `to`.
+
+## Getting data
+
+A sync run is: **handshake**, then a **snapshot** of every table the handshake lists in
+`resnapshot`, then **pull** until `more` is false. Types: `packages/protocol/src/sync-data.ts`.
+
+Every row arrives as its current state on the server, so receiving a row twice is harmless. The
+server keeps no state about a device's progress: the device sends what it has with every handshake.
+All three are `POST` with a JSON body and the device token.
+
+### The client contract
+
+What a client stores, and when. Each numbered step is **one local transaction**: when the app is
+killed or the connection breaks between two steps, the next sync continues correctly.
+
+1. **Handshake**, then in one transaction: if `reset`, drop every synchronized table; apply `ops`;
+   store `profile` (as the schema reference), `installationId`, `cursor` and `token`; store the
+   table hashes of `tables`, **except** those of the tables in `resnapshot` (forget their old ones).
+2. For each table in `resnapshot`: request its pages with `/snapshot` and upsert the rows (each
+   page may be its own transaction). After the last page, in one transaction: delete every row of
+   the table that no page contained (unless it has unsent local changes) and store the table's
+   hash from step 1.
+3. **Pull** from the stored cursor: store each page's changes **and** its `cursor` in one
+   transaction. Repeat while `more` is true.
+
+On `409 handshake_required` (from `/snapshot` or `/pull`) start again at step 1. A table whose
+snapshot did not finish has no hash, so the next handshake lists it again.
+
+Upserts set only the columns sent and keep the others (`clientToServer` columns are never sent).
+
+### POST /sync/v1/handshake
+
+```json
+{
+  "protocolVersion": 1,
+  "schema": { "profileId": "…", "version": 3 },
+  "installationId": "…",
+  "cursor": 1234,
+  "tables": { "customers": "<hash>", "work_orders": "<hash>" }
+}
+```
+
+All but `protocolVersion` are what the last handshake answered (and the hashes of completed
+snapshots); a new device sends `null` (`tables`: `{}`).
+
+```json
+{
+  "serverTime": "2026-12-15T10:00:00.000Z",
+  "profile": { "id": "…", "name": "Field service", "version": 4 },
+  "reset": false,
+  "ops": [ … ],
+  "resnapshot": ["technicians"],
+  "tables": { "customers": "<hash>", "technicians": "<hash>", "work_orders": "<hash>" },
+  "installationId": "…",
+  "cursor": 1234,
+  "token": "…"
+}
+```
+
+- `profile`: the latest published version of the user's profile. `null`: the user has none; the
+  device keeps no synchronized tables.
+- `reset`: the device's version cannot be continued (another profile, or the version is gone):
+  drop all synchronized tables first; `ops` then build the schema from nothing.
+- `ops`: [operations](#operations) from the device's version to `profile.version`.
+- `resnapshot`: tables to load completely. A table is listed when it is new to the device, when
+  the published version says so, or when its hash changed: its filter, the user's variable values
+  in it, its columns, or its change tracking (installed, repaired) changed. Everything is listed
+  when the device is new, after a `reset`, or when the server's database is another one
+  (`installationId`) or was restored from a backup (the device's cursor is ahead of it).
+- `tables`: every table the device gets rows of (direction `serverToClient` or `twoWay`) with its
+  hash. Hashes are opaque.
+- `cursor`: continue pulling from here. Unchanged unless everything is loaded again.
+- `token`: proves to `/snapshot` and `/pull` that the device is on the current state.
+
+### POST /sync/v1/snapshot
+
+```json
+{ "token": "…", "table": "customers", "after": null, "limit": 500 }
+```
+```json
+{ "rows": [ { "id": 1, "name": "Bakery Miller", … } ], "next": "…" }
+```
+
+Rows in key order. Pass `next` as `after` for the next page; `next` is `null` on the last page.
+`next` is opaque (it holds the key exactly as the database stores it). `limit`: 1–5000.
+
+### POST /sync/v1/pull
+
+```json
+{ "token": "…", "cursor": 1234, "limit": 500 }
+```
+```json
+{
+  "changes": [
+    { "table": "customers", "op": "upsert", "row": { "id": 1, "name": "Bakery Miller & Sons", … } },
+    { "table": "customers", "op": "delete", "key": { "id": 2 } }
+  ],
+  "cursor": 1240,
+  "more": false
+}
+```
+
+Changes in the order they happened, at most `limit` of them. `delete` means the row is gone **or no
+longer matches the device's filter**; a row that starts matching arrives as `upsert`. A device's own
+changes (pushed through sync-link) are not sent back to it unless someone changed the row since.
+`changes` may be empty while `more` is true: pull again.
+
+### Values
+
+| Logical type | JSON |
+|---|---|
+| `string`, `text`, `date` | string (`date`: `YYYY-MM-DD`) |
+| `datetime` | string, ISO 8601 with `T`, as stored (with or without offset) |
+| `int32`, `float` | number |
+| `int64` | number while it is a safe integer (±2^53), else a string of digits |
+| `decimal` | string (exact, e.g. `"24.9"`) |
+| `bool` | `true` / `false` |
+| `guid` | lower-case string |
+| `binary` | base64 string |
+
+`null` is `null`. A value that does not fit its column's type (some databases store anything
+anywhere) arrives as a string.
+
+### Errors
+
+| Status | `error` | What the client does |
+|---|---|---|
+| 409 | `handshake_required` | Handshake again (the profile, the user's values or the tracking changed) |
+| 400 | `protocol_unsupported` | `details.supported` lists the versions the server speaks |
+| 400 | `unknown_table` | Snapshot of a table the device does not get: a client bug |
+| 503 | `db_unavailable`, `db_not_configured` | The server's database is not usable: try again later |
+| 503 | `profile_broken` | The published profile does not fit the database (the admin must fix it): try again later |
+

@@ -5,6 +5,7 @@ import type { AppConfig } from './config';
 import type { Db } from './db';
 import { installErrorHandler } from './lib/errors';
 import { syncAuthRoutes } from './routes/sync/auth';
+import { syncDataRoutes } from './routes/sync/data';
 import type { TargetDb } from './target/target-db';
 import { childLogger, type Logger } from './logger';
 
@@ -12,7 +13,7 @@ import { childLogger, type Logger } from './logger';
  * The sync listener (SYNC_PORT): the device protocol under /sync (see docs/protocol.md).
  * JSON only, no web UI and no cookies: devices authenticate with their device token.
  */
-export async function buildSyncApp(config: AppConfig, db: Db, _target: TargetDb, log: Logger) {
+export async function buildSyncApp(config: AppConfig, db: Db, target: TargetDb, log: Logger) {
   const app = Fastify({
     loggerInstance: childLogger(log, 'sync'),
     trustProxy: config.trustProxy,
@@ -32,6 +33,7 @@ export async function buildSyncApp(config: AppConfig, db: Db, _target: TargetDb,
   app.get('/sync/health', async (): Promise<SyncHealth> => ({ ok: true, app: APP_ID, protocolVersions: [PROTOCOL_VERSION] }));
 
   await app.register(syncAuthRoutes, { db });
+  await app.register(syncDataRoutes, { db, target });
 
   app.setNotFoundHandler((_req, reply) => reply.code(404).send({ error: 'not_found', message: 'Not found' }));
 

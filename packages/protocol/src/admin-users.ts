@@ -81,6 +81,10 @@ export interface DeviceDto {
   createdAt: string;
   lastSeenAt: string | null;
   lastIp: string | null;
+  /** Profile version the device was last moved to (its handshake), null before its first one. */
+  synced: { profileId: string; profileName: string | null; version: number } | null;
+  /** Last handshake or completed pull. */
+  lastSyncAt: string | null;
 }
 
 /** PATCH /api/devices/:id */

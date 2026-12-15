@@ -68,6 +68,10 @@ For each table of a profile:
   `{{device.id}}` is the id the app gave its installation when it signed in. A user variable that is
   not set is NULL: a filter comparing with it matches no rows. Subqueries work, for example
   `customer_id IN (SELECT id FROM customers WHERE region_id = {{user.region_id}})`. Empty means all rows.
+  Devices notice a row entering or leaving the filter when **that row** changes. A row that starts or
+  stops matching only because a row of *another* table changed (the customer above moved to another
+  region) is noticed when the row itself changes next, or when the table is loaded again (a change of
+  the user's variables, of the filter, or a repair).
 - **Values for rows inserted on a device**: for columns a device cannot set, a variable such as
   `{{user.id}}` or a fixed value.
 
@@ -120,5 +124,10 @@ of its own. **Devices** lists all of them, and each user's page lists theirs.
   Use it for a lost or stolen device.
 - **Revoke**: the device is signed out; it can sign in again with the user's password. Changes it
   has not sent yet stay on the device.
+
+**Last sync** is when the device last synchronized; its tooltip shows the profile version it is on.
+Devices move to the latest published version of their user's profile when they synchronize next, and
+load again only the tables whose rows changed for them: a new table or column, another filter, other
+values of the user's variables, a repaired tracking. Assigning another profile makes them start over.
 
 Changing a user's password does not sign out their devices; revoke them if needed.

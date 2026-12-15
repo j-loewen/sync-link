@@ -68,10 +68,11 @@ describe('sqlite tracking: installing', () => {
       'trigger:_sl_upd_customers',
     ]);
     const status = await d.trackingStatus();
-    expect(status).toMatchObject({ installed: true, version: 0, objectsVersion: 1, problem: null });
+    // Installing takes a version of its own (sinceVersion): see the repair test.
+    expect(status).toMatchObject({ installed: true, version: 1, objectsVersion: 1, problem: null });
     expect(status.installationId).toMatch(/^[0-9a-f-]{36}$/);
     expect(status.tables).toEqual([
-      { schema: null, name: 'customers', state: 'ok', keyColumns: ['id'], sinceVersion: 0, installedAt: expect.any(String), lastChangeAt: null },
+      { schema: null, name: 'customers', state: 'ok', keyColumns: ['id'], sinceVersion: 1, installedAt: expect.any(String), lastChangeAt: null },
     ]);
     // Its own tables stay out of the schema; the database's settings are untouched.
     expect((await d.introspect()).tables.map((t) => t.name)).not.toContain('_sl_state');
@@ -105,19 +106,19 @@ describe('sqlite tracking: recording changes', () => {
     app.prepare(`UPDATE customers SET name = 'Renamed' WHERE id = 1`).run();
     app.prepare(`DELETE FROM customers WHERE id = 2`).run();
     expect(track(app, 'customers').map((r) => [r.id, r._sl_version, r._sl_deleted, r._sl_origin])).toEqual([
-      [10, 1, 0, null],
-      [1, 2, 0, null],
-      [2, 3, 1, null],
+      [10, 2, 0, null],
+      [1, 3, 0, null],
+      [2, 4, 1, null],
     ]);
     expect(track(app, 'customers')[0]!._sl_changed_at).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
     // A row changed again has one entry, with its newest version.
     app.prepare(`UPDATE customers SET name = 'Again' WHERE id = 10`).run();
     expect(track(app, 'customers').map((r) => [r.id, r._sl_version])).toEqual([
-      [1, 2],
-      [2, 3],
-      [10, 4],
+      [1, 3],
+      [2, 4],
+      [10, 5],
     ]);
-    expect((await d.trackingStatus()).version).toBe(4);
+    expect((await d.trackingStatus()).version).toBe(5);
   });
 
   it('records a changed key as a delete of the old one', async () => {
@@ -193,8 +194,12 @@ describe('sqlite tracking: damage and repair', () => {
     expect((await d.trackingStatus()).tables[0]?.state).toBe('triggers_missing');
     app.prepare(`INSERT INTO customers (id, name, region_id) VALUES (10, 'A', 1)`).run();
     await d.installTracking({ schema: null, name: 'customers' });
-    // Repaired: changes before are gone, and the table is tracked from now on.
-    expect((await d.trackingStatus()).tables[0]).toMatchObject({ state: 'ok', sinceVersion: 1 });
+    // Repaired: changes before are gone, and the table is tracked from now on. The repair has a
+    // version of its own even when nothing was recorded since the last install (writes while the
+    // triggers were missing are not), so devices always notice it.
+    expect((await d.trackingStatus()).tables[0]).toMatchObject({ state: 'ok', sinceVersion: 3 });
+    await d.installTracking({ schema: null, name: 'customers' });
+    expect((await d.trackingStatus()).tables[0]).toMatchObject({ sinceVersion: 4 });
     expect(track(app, 'customers')).toEqual([]);
   });
 
@@ -229,8 +234,9 @@ describe('sqlite tracking: damage and repair', () => {
     app.exec('DELETE FROM _sl_state');
     expect(() => app.prepare(`UPDATE customers SET name = 'z' WHERE id = 3`).run()).not.toThrow();
     expect((await d.trackingStatus()).problem).toMatch(/_sl_state/);
+    // Recreated after the highest version in use (3), then the install takes the next one.
     await d.installTracking({ schema: null, name: 'regions' });
-    expect((await d.trackingStatus()).version).toBe(2);
+    expect((await d.trackingStatus()).version).toBe(4);
   });
 });
 
@@ -258,5 +264,81 @@ describe('sqlite tracking: removing', () => {
     await d.removeTracking();
     await d.installTracking({ schema: null, name: 'customers' });
     expect((await d.trackingStatus()).installationId).not.toBe(first);
+  });
+});
+
+describe('sqlite: reading for devices', () => {
+  const customers = { schema: null, name: 'customers' };
+  const regions = { schema: null, name: 'regions' };
+  const inRegion = (region: number) => ({ sql: ['region_id = ', ''], params: [region] });
+
+  it('pages snapshots in key order, also by composite keys', async () => {
+    const { d } = await setUp();
+    const lines = { table: { schema: null, name: 'work_order_lines' }, columns: ['work_order_id', 'line_no', 'sku'], key: ['work_order_id', 'line_no'], filter: null, limit: 2 };
+    const first = await d.snapshotRows({ ...lines, after: null });
+    expect(first.map((r) => [r[0], Number(r[1])])).toEqual([
+      ['6f1c2a7e-3b0d-4c47-9a51-0d6f7b2e9c11', 1],
+      ['6f1c2a7e-3b0d-4c47-9a51-0d6f7b2e9c11', 2],
+    ]);
+    const second = await d.snapshotRows({ ...lines, after: [first[1]![0] as string, first[1]![1] as bigint] });
+    expect(second.map((r) => r[2])).toEqual(['VLV-220']);
+    // With a filter; integers come as bigint (int64 stays exact).
+    expect(await d.snapshotRows({ table: customers, columns: ['id', 'name'], key: ['id'], after: null, filter: inRegion(1), limit: 10 })).toEqual([
+      [1n, 'Bakery Miller'],
+      [2n, 'Garage Schmidt'],
+    ]);
+  });
+
+  it('reads changes with the current rows; rows gone or out of the filter have none', async () => {
+    const { d, app } = await setUp();
+    await d.installTracking(customers);
+    app.prepare(`UPDATE customers SET name = 'Miller & Sons' WHERE id = 1`).run();
+    app.prepare(`UPDATE customers SET region_id = 2 WHERE id = 2`).run(); // leaves region 1
+    app.prepare(`INSERT INTO customers (id, name, region_id) VALUES (10, 'Brief', 1)`).run();
+    app.prepare(`DELETE FROM customers WHERE id = 10`).run();
+    const q = { table: customers, columns: ['id', 'name'], key: ['id'], filter: inRegion(1) };
+    expect(await d.readChanges([q], 0, 10)).toEqual({
+      changes: [
+        { table: 0, version: 2, origin: null, key: [1n], row: [1n, 'Miller & Sons'] },
+        { table: 0, version: 3, origin: null, key: [2n], row: null },
+        { table: 0, version: 5, origin: null, key: [10n], row: null },
+      ],
+      cursor: 5,
+      more: false,
+    });
+    expect(await d.readChanges([q], 5, 10)).toEqual({ changes: [], cursor: 5, more: false });
+  });
+
+  it('merges tables by version and pages', async () => {
+    const { d, app } = await setUp();
+    await d.installTracking(customers);
+    await d.installTracking(regions); // installs: 1, 2
+    app.prepare(`UPDATE customers SET name = 'a' WHERE id = 1`).run(); // 3
+    app.prepare(`UPDATE regions SET name = 'b' WHERE id = 1`).run(); // 4
+    app.prepare(`UPDATE customers SET name = 'c' WHERE id = 2`).run(); // 5
+    app.prepare(`UPDATE regions SET name = 'd' WHERE id = 2`).run(); // 6
+    const qs = [
+      { table: customers, columns: ['id'], key: ['id'], filter: null },
+      { table: regions, columns: ['id'], key: ['id'], filter: null },
+      { table: { schema: null, name: 'products' }, columns: ['sku'], key: ['sku'], filter: null }, // not tracked: no changes
+    ];
+    const page1 = await d.readChanges(qs, 0, 3);
+    expect(page1.changes.map((c) => [c.table, c.version])).toEqual([
+      [0, 3],
+      [1, 4],
+      [0, 5],
+    ]);
+    expect(page1).toMatchObject({ cursor: 5, more: true });
+    const page2 = await d.readChanges(qs, 5, 3);
+    expect(page2.changes.map((c) => [c.table, c.version])).toEqual([[1, 6]]);
+    expect(page2).toMatchObject({ cursor: 6, more: false });
+  });
+
+  it('reports the origin of changes made through sync-link', async () => {
+    const { d } = await setUp();
+    await d.installTracking(customers);
+    await d.withOrigin('device-uuid', (db) => db.prepare(`UPDATE customers SET name = 'x' WHERE id = 1`).run());
+    const { changes } = await d.readChanges([{ table: customers, columns: ['id'], key: ['id'], filter: null }], 0, 10);
+    expect(changes[0]?.origin).toBe('device-uuid');
   });
 });

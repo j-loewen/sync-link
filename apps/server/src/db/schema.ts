@@ -139,6 +139,11 @@ export const devices = sqliteTable(
     createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull().default(now),
     lastSeenAt: integer('last_seen_at', { mode: 'timestamp_ms' }),
     lastIp: text('last_ip'),
+    /** Profile and version the device was last moved to (handshake); for display only. */
+    syncedProfileId: text('synced_profile_id'),
+    syncedVersion: integer('synced_version'),
+    /** Last handshake or pull. */
+    lastSyncAt: integer('last_sync_at', { mode: 'timestamp_ms' }),
   },
   (t) => [
     uniqueIndex('devices_user_client_uq').on(t.userId, t.clientId),

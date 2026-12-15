@@ -12,3 +12,4 @@ export * from './logical-types';
 export * from './profile';
 export * from './schema';
 export * from './sync-auth';
+export * from './sync-data';

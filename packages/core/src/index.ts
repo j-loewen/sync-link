@@ -5,3 +5,4 @@ export * from './schema-apply';
 export * from './schema-diff';
 export * from './template';
 export * from './validate-profile';
+export * from './wire';

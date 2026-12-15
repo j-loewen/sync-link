@@ -36,6 +36,13 @@
       "when": 1797352441485,
       "tag": "0004_profile_versions",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1797356420328,
+      "tag": "0005_device_sync_state",
+      "breakpoints": true
     }
   ]
 }
