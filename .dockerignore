@@ -5,4 +5,6 @@ data
 .git
 .env
 coverage
-clients
+# Client libraries are not part of the image; npm ci needs their manifests (workspaces in the lock file).
+clients/**
+!clients/*/package.json
