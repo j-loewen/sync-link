@@ -1,10 +1,14 @@
 # Databases for developing and testing sync-link's adapters. Run on the Docker host:
 #
-#   docker compose -f docker-compose.dev-dbs.yml --profile pg up -d
+#   docker compose -f docker-compose.dev-dbs.yml --profile pg up -d        (PostgreSQL, port 5432)
+#   docker compose -f docker-compose.dev-dbs.yml --profile mysql up -d     (MySQL, port 3306)
+#   docker compose -f docker-compose.dev-dbs.yml --profile mariadb up -d   (MariaDB, port 3307)
 #
 # then, on the development machine (see docs/development.md):
 #
 #   TEST_DB=postgres TEST_DB_HOST=<docker host> npm test
+#   TEST_DB=mysql TEST_DB_HOST=<docker host> npm test                      (MySQL)
+#   TEST_DB=mysql TEST_DB_HOST=<docker host> TEST_DB_PORT=3307 npm test    (MariaDB)
 #
 # Development databases only: the passwords below are not secrets. Don't expose these ports to
 # the internet.
@@ -25,5 +29,39 @@ services:
       - ./samples/sample.postgres.sql:/docker-entrypoint-initdb.d/sample.sql:ro
       - postgres-data:/var/lib/postgresql/data
 
+  mysql:
+    profiles: [mysql]
+    image: mysql:8.4
+    container_name: sync-link-dev-mysql
+    restart: unless-stopped
+    # Binary logging is on in MySQL 8: without this, only users with SUPER may create triggers
+    # (docs/databases.md). The tests sign in as root; this lets a least-privilege user work too.
+    command: --log-bin-trust-function-creators=1
+    environment:
+      MYSQL_ROOT_PASSWORD: sync-link-dev
+      # The sample database (samples/sample.mysql.sql), loaded on the first start.
+      MYSQL_DATABASE: sample
+    ports:
+      - "${MYSQL_HOST_PORT:-3306}:3306"
+    volumes:
+      - ./samples/sample.mysql.sql:/docker-entrypoint-initdb.d/sample.sql:ro
+      - mysql-data:/var/lib/mysql
+
+  mariadb:
+    profiles: [mariadb]
+    image: mariadb:11.4
+    container_name: sync-link-dev-mariadb
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD: sync-link-dev
+      MARIADB_DATABASE: sample
+    ports:
+      - "${MARIADB_HOST_PORT:-3307}:3306"
+    volumes:
+      - ./samples/sample.mysql.sql:/docker-entrypoint-initdb.d/sample.sql:ro
+      - mariadb-data:/var/lib/mysql
+
 volumes:
   postgres-data:
+  mysql-data:
+  mariadb-data:

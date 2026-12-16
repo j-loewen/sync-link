@@ -115,7 +115,9 @@ describe('change tracking', () => {
     const left =
       TEST_DB === 'postgres'
         ? `SELECT (SELECT count(*) FROM pg_namespace WHERE nspname = 'sync_link') + (SELECT count(*) FROM pg_trigger WHERE tgname LIKE '\\_sl\\_%')`
-        : `SELECT count(*) FROM sqlite_master WHERE name LIKE '\\_sl\\_%' ESCAPE '\\'`;
+        : TEST_DB === 'mysql'
+          ? `SELECT (SELECT count(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE '!_sl!_%' ESCAPE '!') + (SELECT count(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = DATABASE())`
+          : `SELECT count(*) FROM sqlite_master WHERE name LIKE '\\_sl\\_%' ESCAPE '\\'`;
     expect(await other().column(left)).toEqual([0]);
   });
 

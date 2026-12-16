@@ -5,7 +5,8 @@ import { col, CUSTOMERS, LINES, PRODUCTS, REGIONS, SCHEMA, table, TEST_DB, TRACK
 
 const names = (h: HandshakeResult) => [...h.resnapshot].sort();
 /** Decimals are sent as the database writes them: PostgreSQL keeps the column's scale. */
-const decimal = (sqlite: string, postgres: string) => (TEST_DB === 'postgres' ? postgres : sqlite);
+/** SQLite keeps decimals as numbers (24.9); the other databases with their scale (24.90). */
+const decimal = (sqlite: string, scaled: string) => (TEST_DB === 'sqlite' ? sqlite : scaled);
 
 describe('getting data: handshake, snapshot, pull', () => {
   it('gives a new device its schema and rows', async () => {
@@ -73,7 +74,8 @@ describe('getting data: handshake, snapshot, pull', () => {
       [10, 'New North'],
       [12, 'Moves north'],
     ]);
-    expect(rows.work_orders?.map((o) => o.id)).toEqual(['b3d9a4c2-0000-4000-8000-00000000000a']);
+    // A guid column sends guids in lower case; MySQL has no guid type (the sample's CHAR(36) is text, sent as stored).
+    expect(rows.work_orders?.map((o) => o.id)).toEqual([TEST_DB === 'mysql' ? 'B3D9A4C2-0000-4000-8000-00000000000A' : 'b3d9a4c2-0000-4000-8000-00000000000a']);
     expect(rows.products?.find((p) => p.sku === 'FLT-100')).toMatchObject({ price: decimal('26.5', '26.50'), stock: 38 });
 
     // Pulled once: the next pull is empty.
@@ -276,7 +278,7 @@ describe('getting data: handshake, snapshot, pull', () => {
     expect((await post('/sync/v1/pull', { token: h.token, cursor: -1 })).statusCode).toBe(400);
 
     // A published table the database no longer has: the server's problem, the device retries later.
-    await w.other.exec(TEST_DB === 'postgres' ? 'DROP TABLE work_order_lines; DROP TABLE work_orders;' : 'PRAGMA foreign_keys = OFF; DROP TABLE work_order_lines; DROP TABLE work_orders;');
+    await w.other.exec(TEST_DB === 'sqlite' ? 'PRAGMA foreign_keys = OFF; DROP TABLE work_order_lines; DROP TABLE work_orders;' : 'DROP TABLE work_order_lines; DROP TABLE work_orders;');
     const broken = await post('/sync/v1/snapshot', { token: h.token, table: 'work_orders' });
     expect(broken.statusCode).toBe(503);
     expect(broken.json()).toMatchObject({ error: 'profile_broken' });
@@ -316,6 +318,7 @@ describe('getting data: randomized', () => {
     let nextCustomer = 100;
     let nextOrder = 0;
     const customers = async () => (await w.other.column<number>('SELECT id FROM customers')).filter((id) => id >= 100);
+    const orders = () => w.other.column<string>('SELECT id FROM work_orders ORDER BY id');
 
     for (let step = 0; step < 250; step++) {
       const r = random();
@@ -331,8 +334,14 @@ describe('getting data: randomized', () => {
           async () => await w.other.run('UPDATE products SET stock = stock + 1, price = ? WHERE sku = ?', Math.round(random() * 10000) / 100, pick(['FLT-100', 'VLV-220', 'SRV-HR'])),
           async () =>
             await w.other.run(`INSERT INTO work_orders (id, customer_id, status) VALUES (?, ?, 'open')`, `D00D0000-0000-4000-8000-${String(nextOrder++).padStart(12, '0')}`, pick([1, 2, 3])),
-          async () => await w.other.run(`UPDATE work_orders SET status = ?, notes = ? WHERE id IN (SELECT id FROM work_orders ORDER BY random() LIMIT 1)`, `s${step}`, `n${step}`),
-          async () => await w.other.run(`DELETE FROM work_orders WHERE id IN (SELECT id FROM work_orders WHERE lower(CAST(id AS TEXT)) LIKE 'd00d%' ORDER BY random() LIMIT 1)`),
+          async () => {
+            const ids = await orders();
+            if (ids.length) await w.other.run('UPDATE work_orders SET status = ?, notes = ? WHERE id = ?', `s${step}`, `n${step}`, pick(ids));
+          },
+          async () => {
+            const ids = (await orders()).filter((id) => id.toLowerCase().startsWith('d00d'));
+            if (ids.length) await w.other.run('DELETE FROM work_orders WHERE id = ?', pick(ids));
+          },
         ]);
         await write();
       } else if (r < 0.6) {

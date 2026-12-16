@@ -16,8 +16,24 @@ export interface PostgresSettings {
   metaSchema: string;
 }
 
+/** Connection settings of a MySQL or MariaDB target database (one adapter; the server's version decides the details). */
+export interface MysqlSettings {
+  type: 'mysql';
+  /** DB_URL (mysql://user:password@host:port/database); when set, the other connection fields are not used. */
+  url: string | null;
+  host: string;
+  port: number;
+  database: string;
+  user: string;
+  password: string;
+  /** DB_SSL: off, on (the server's certificate is verified), no-verify. */
+  ssl: 'off' | 'on' | 'no-verify';
+  /** DB_META_SCHEMA: the database of sync-link's own `_sl_*` tables; null: the target database itself. */
+  metaSchema: string | null;
+}
+
 /** Connection settings of the target database, from DB_* environment variables. */
-export type DialectSettings = { type: 'sqlite'; file: string } | PostgresSettings;
+export type DialectSettings = { type: 'sqlite'; file: string } | PostgresSettings | MysqlSettings;
 
 /** A problem with the target database that the admin can fix; `message` says how. */
 export class DialectError extends Error {
@@ -38,7 +54,10 @@ export class DialectError extends Error {
 
 /** A table of the target database. */
 export interface TableRef {
-  /** Null where the database has no schemas (SQLite); for PostgreSQL null means the connection's current schema. */
+  /**
+   * Null where the database has no schemas (SQLite); for PostgreSQL null means the connection's
+   * current schema. MySQL: the connected database's tables, always null.
+   */
   schema: string | null;
   name: string;
 }

@@ -89,38 +89,36 @@ function targetDb(env: NodeJS.ProcessEnv): TargetDbConfig | undefined {
     }
     case 'postgres':
     case 'postgresql':
-      return postgres(env);
+      return server(env, 'postgres');
+    case 'mysql':
+    case 'mariadb':
+      return server(env, 'mysql', type);
     default:
       return { invalid: `DB_TYPE "${type}" is not supported (yet). Supported: ${DB_TYPES.join(', ')}.` };
   }
 }
 
-function postgres(env: NodeJS.ProcessEnv): TargetDbConfig {
+/** A database server: PostgreSQL, or MySQL/MariaDB (DB_TYPE mysql or mariadb: the same adapter). */
+function server(env: NodeJS.ProcessEnv, type: 'postgres' | 'mysql', name: string = type): TargetDbConfig {
   const url = env.DB_URL?.trim() || null;
   const host = env.DB_HOST?.trim() ?? '';
-  if (!url && !host) return { invalid: 'DB_TYPE is postgres, but neither DB_HOST nor DB_URL is set.' };
+  if (!url && !host) return { invalid: `DB_TYPE is ${name}, but neither DB_HOST nor DB_URL is set.` };
   const database = env.DB_NAME?.trim() ?? '';
-  if (!url && !database) return { invalid: 'DB_TYPE is postgres, but DB_NAME (the database) is not set.' };
+  if (!url && !database) return { invalid: `DB_TYPE is ${name}, but DB_NAME (the database) is not set.` };
   let dbPort: number;
   try {
-    dbPort = port(env, 'DB_PORT', 5432);
+    dbPort = port(env, 'DB_PORT', type === 'postgres' ? 5432 : 3306);
   } catch (err) {
     return { invalid: (err as Error).message };
   }
   const sslRaw = (env.DB_SSL?.trim().toLowerCase() || 'off').replace(/^(false|0|no|disable)$/, 'off').replace(/^(true|1|yes|require|verify-full)$/, 'on');
   if (sslRaw !== 'off' && sslRaw !== 'on' && sslRaw !== 'no-verify') return { invalid: `DB_SSL must be off, on or no-verify, got "${env.DB_SSL}".` };
-  const metaSchema = env.DB_META_SCHEMA?.trim() || 'sync_link';
-  return {
-    type: 'postgres',
-    url,
-    host,
-    port: dbPort,
-    database,
-    user: env.DB_USER?.trim() || 'postgres',
-    password: env.DB_PASSWORD ?? '',
-    ssl: sslRaw,
-    metaSchema,
-  };
+  const common = { url, host, port: dbPort, database, password: env.DB_PASSWORD ?? '', ssl: sslRaw } as const;
+  if (type === 'mysql') {
+    // Without DB_META_SCHEMA sync-link's tables go into the target database itself.
+    return { type, ...common, user: env.DB_USER?.trim() || 'root', metaSchema: env.DB_META_SCHEMA?.trim() || null };
+  }
+  return { type, ...common, user: env.DB_USER?.trim() || 'postgres', metaSchema: env.DB_META_SCHEMA?.trim() || 'sync_link' };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {

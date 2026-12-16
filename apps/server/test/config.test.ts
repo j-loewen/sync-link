@@ -24,7 +24,7 @@ describe('config', () => {
   it('reads the target database settings, and keeps their mistakes as a readable error', () => {
     expect(loadConfig({}).targetDb).toBeUndefined();
     expect(loadConfig({ DB_TYPE: 'sqlite' }).targetDb).toEqual({ invalid: expect.stringMatching(/DB_FILE/) });
-    expect(loadConfig({ DB_TYPE: 'oracle' }).targetDb).toEqual({ invalid: expect.stringMatching(/sqlite, postgres/) });
+    expect(loadConfig({ DB_TYPE: 'oracle' }).targetDb).toEqual({ invalid: expect.stringMatching(/sqlite, postgres, mysql/) });
     expect(loadConfig({ DB_TYPE: 'PostgreSQL', DB_HOST: 'db', DB_NAME: 'erp', DB_USER: 'sync', DB_PASSWORD: 'secret' }).targetDb).toEqual({
       type: 'postgres',
       url: null,
@@ -45,6 +45,17 @@ describe('config', () => {
     expect(loadConfig({ DB_TYPE: 'postgres', DB_HOST: 'db' }).targetDb).toEqual({ invalid: expect.stringMatching(/DB_NAME/) });
     expect(loadConfig({ DB_TYPE: 'postgres', DB_HOST: 'db', DB_NAME: 'erp', DB_PORT: 'x' }).targetDb).toEqual({ invalid: expect.stringMatching(/DB_PORT/) });
     expect(loadConfig({ DB_TYPE: 'postgres', DB_HOST: 'db', DB_NAME: 'erp', DB_SSL: 'maybe' }).targetDb).toEqual({ invalid: expect.stringMatching(/DB_SSL/) });
+  });
+
+  it('reads MySQL and MariaDB settings (one adapter); sync-link tables go into the target database unless DB_META_SCHEMA is set', () => {
+    const mysql = { type: 'mysql', url: null, host: 'db', port: 3306, database: 'erp', user: 'root', password: '', ssl: 'off', metaSchema: null };
+    expect(loadConfig({ DB_TYPE: 'mysql', DB_HOST: 'db', DB_NAME: 'erp' }).targetDb).toEqual(mysql);
+    expect(loadConfig({ DB_TYPE: 'MariaDB', DB_HOST: 'db', DB_NAME: 'erp', DB_PORT: '3307', DB_META_SCHEMA: 'sync_link' }).targetDb).toEqual({
+      ...mysql,
+      port: 3307,
+      metaSchema: 'sync_link',
+    });
+    expect(loadConfig({ DB_TYPE: 'mariadb', DB_HOST: 'db' }).targetDb).toEqual({ invalid: 'DB_TYPE is mariadb, but DB_NAME (the database) is not set.' });
   });
 
   it('refuses a port that is not a number', () => {

@@ -14,7 +14,8 @@ npm install                       # .npmrc sets ignore-scripts; native modules u
 npm run dev                       # admin API :3000 + sync API :3001 (tsx watch) + Vite :5173 (proxies /api)
 npm test                          # all tests (vitest, in-memory config DB, SQLite target DB)
 TEST_DB=postgres TEST_DB_HOST=<host> npm test   # + PostgreSQL adapter tests, server sync tests on PostgreSQL
-                                  # (docker-compose.dev-dbs.yml --profile pg on the Docker host; docs/development.md)
+TEST_DB=mysql TEST_DB_HOST=<host> [TEST_DB_PORT=3307] npm test   # the same on MySQL (MariaDB on 3307)
+                                  # (docker-compose.dev-dbs.yml --profile pg|mysql|mariadb on the Docker host; docs/development.md)
 npm run typecheck                 # all workspaces; run before calling work done
 npm run build                     # web + server bundle (apps/server/dist)
 npm run db:generate -w @sync-link/server -- --name <what-changed>
@@ -43,7 +44,7 @@ packages/core/     pure sync logic shared by server and TS clients: column modes
                    filter parsing, profile validation, publishing (buildPublishedSchema), schema diff/apply,
                    wire values (toWire/fromWire), merge (3-way per column, policies, value checks)
 packages/dialects/ one adapter per target database type behind the `Dialect` interface (types.ts):
-                   sqlite/, postgres/ (each: tracking.ts = change tracking, write.ts = write sessions for pushes).
+                   sqlite/, postgres/, mysql/ (MySQL + MariaDB) (each: tracking.ts = change tracking, write.ts = write sessions for pushes).
                    test/targets.ts = a fresh sample database per test (samples/sample*.sql) and SQL "as
                    another application"; the server tests use it too (TEST_DB selects the database)
 clients/core/      @sync-link/client-core: SyncClient (the client contract, storage-agnostic), ClientStore
@@ -80,7 +81,9 @@ samples/           sample.sql: sample business database (`npm run sample-db` cre
   through `_sl_state` inside sync-link's own transaction. PostgreSQL: triggers record changes unnumbered
   (no shared counter row: it would serialize writers and deadlock); sync-link numbers them in commit
   order (`assignVersions`, SKIP LOCKED) before reading; origin is a transaction-local `set_config`;
-  trigger functions are SECURITY DEFINER. The tracking tests of each dialect check this; keep them passing.
+  trigger functions are SECURITY DEFINER. MySQL: triggers only append to a per-table log (auto-increment
+  key); sync-link numbers committed log rows (READ COMMITTED) into the tracking table; origin is a user
+  variable set for sync-link's transaction. The tracking tests of each dialect check this; keep them passing.
 - **Versions follow visibility.** A device that read changes up to version n must never meet a
   change with a smaller version later (a long transaction committing after newer ones). Every
   dialect must guarantee it; the PostgreSQL tracking tests show how it is tested.

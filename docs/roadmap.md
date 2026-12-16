@@ -159,7 +159,12 @@ last_seen, blocked) · profiles (draft JSON) · profile_versions (immutable publ
     schema (`DB_META_SCHEMA`). Triggers record changes unnumbered and sync-link numbers them in commit order
     before reading (no shared counter row, no missed long transactions); SECURITY DEFINER trigger functions;
     TRUNCATE reloads the table; rows read by a push are locked until it commits; filters run read-only.
-12. **MySQL + MariaDB dialect** (one adapter, version quirks handled inside it).
+12. ✅ **MySQL + MariaDB dialect** (one adapter, version quirks handled inside it). `DB_TYPE=mysql` or `mariadb`;
+    the full test suite runs against MySQL 8.4 and MariaDB 11.4 in `docker-compose.dev-dbs.yml` (`TEST_DB=mysql`).
+    Tables of the connected database; sync-link's tables there or in a database of their own (`DB_META_SCHEMA`).
+    Triggers only append to a per-table log; sync-link numbers committed log rows in commit order before
+    reading (READ COMMITTED). Prepared statements for everything with values; timeouts per server
+    (`max_execution_time` / `max_statement_time`); TRUNCATE runs no triggers (documented: repair reloads).
 13. **MSSQL dialect.**
 14. **Oracle dialect.**
 15. **First client (for testing on Windows)**, done right after 10, in two steps:

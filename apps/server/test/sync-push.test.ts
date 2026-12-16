@@ -411,7 +411,10 @@ describe('sending changes: randomized', () => {
         const ids = await w.other.column<number>('SELECT id FROM customers WHERE id > 3');
         const write = pick([
           () => w.other.run('UPDATE customers SET name = ?, email = ? WHERE id = ?', `s${step}`, `se${step}@example.com`, pick([1, 2, 3, ...ids])),
-          () => w.other.run(`UPDATE work_orders SET status = ?, notes = ? WHERE id IN (SELECT id FROM work_orders ORDER BY random() LIMIT 1)`, `ss${step}`, `sn${step}`),
+          async () => {
+            const orderIds = await w.other.column<string>('SELECT id FROM work_orders ORDER BY id');
+            if (orderIds.length) await w.other.run('UPDATE work_orders SET status = ?, notes = ? WHERE id = ?', `ss${step}`, `sn${step}`, pick(orderIds));
+          },
           () => w.other.run(`INSERT INTO customers (name, region_id) VALUES (?, 1)`, `srv${step}`),
           async () => (ids.length ? w.other.run('DELETE FROM customers WHERE id = ? AND id NOT IN (SELECT customer_id FROM work_orders)', pick(ids)) : 0),
         ]);

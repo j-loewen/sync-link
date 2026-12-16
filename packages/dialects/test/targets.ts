@@ -2,54 +2,61 @@
  * Target databases for tests: a fresh database with the sample data per test, and a connection
  * to it "as another application". The dialect tests and the server tests use it.
  *
- * TEST_DB selects the database the server tests run against: sqlite (default) or postgres. The
- * PostgreSQL server comes from TEST_DB_HOST, TEST_DB_PORT (5432), TEST_DB_USER (postgres) and
- * TEST_DB_PASSWORD (sync-link-dev, as in docker-compose.dev-dbs.yml); each test creates its own
- * database there and drops it afterwards. The PostgreSQL dialect tests run whenever
- * TEST_DB_HOST is set.
+ * TEST_DB selects the database the tests run against: sqlite (default), postgres or mysql (MySQL
+ * or MariaDB: the server decides). The database server comes from TEST_DB_HOST, TEST_DB_PORT
+ * (5432, 3306), TEST_DB_USER (postgres, root) and TEST_DB_PASSWORD (sync-link-dev, as in
+ * docker-compose.dev-dbs.yml); each test creates its own database there and drops it afterwards.
+ * A database type's own dialect tests run when TEST_DB is that type.
  */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
+import mysql from 'mysql2/promise';
 import pg from 'pg';
 import type { DialectSettings } from '../src';
 
-export type TestDbType = 'sqlite' | 'postgres';
+export type TestDbType = 'sqlite' | 'postgres' | 'mysql';
 
 const SAMPLES = path.resolve(__dirname, '../../../samples');
 export const SAMPLE_SQL: Record<TestDbType, string> = {
   sqlite: fs.readFileSync(path.join(SAMPLES, 'sample.sql'), 'utf8'),
   postgres: fs.readFileSync(path.join(SAMPLES, 'sample.postgres.sql'), 'utf8'),
+  mysql: fs.readFileSync(path.join(SAMPLES, 'sample.mysql.sql'), 'utf8'),
 };
 
 export const TEST_DB: TestDbType = (() => {
   const type = (process.env.TEST_DB ?? 'sqlite').trim().toLowerCase();
-  if (type === 'sqlite' || type === 'postgres') return type;
-  throw new Error(`TEST_DB must be sqlite or postgres, got "${type}"`);
+  if (type === 'sqlite' || type === 'postgres' || type === 'mysql') return type;
+  throw new Error(`TEST_DB must be sqlite, postgres or mysql, got "${type}"`);
 })();
 
-export interface PgServer {
+export interface TestServer {
   host: string;
   port: number;
   user: string;
   password: string;
 }
 
-/** The PostgreSQL server for tests; null when TEST_DB_HOST is not set. */
-export function pgServer(): PgServer | null {
+const DEFAULTS = { postgres: { port: 5432, user: 'postgres' }, mysql: { port: 3306, user: 'root' } };
+
+/** The database server for tests of a type; null unless TEST_DB is that type. */
+function testServer(type: 'postgres' | 'mysql'): TestServer | null {
+  if (TEST_DB !== type) return null;
   const host = process.env.TEST_DB_HOST?.trim();
-  if (!host) {
-    if (TEST_DB === 'postgres') throw new Error('TEST_DB is postgres: set TEST_DB_HOST (and TEST_DB_PORT, TEST_DB_USER, TEST_DB_PASSWORD if not the defaults)');
-    return null;
-  }
+  if (!host) throw new Error(`TEST_DB is ${type}: set TEST_DB_HOST (and TEST_DB_PORT, TEST_DB_USER, TEST_DB_PASSWORD if not the defaults)`);
   return {
     host,
-    port: Number(process.env.TEST_DB_PORT ?? 5432),
-    user: process.env.TEST_DB_USER ?? 'postgres',
+    port: Number(process.env.TEST_DB_PORT ?? DEFAULTS[type].port),
+    user: process.env.TEST_DB_USER ?? DEFAULTS[type].user,
     password: process.env.TEST_DB_PASSWORD ?? 'sync-link-dev',
   };
 }
+
+/** The PostgreSQL server for tests; null unless TEST_DB is postgres. */
+export const pgServer = () => testServer('postgres');
+/** The MySQL or MariaDB server for tests; null unless TEST_DB is mysql. */
+export const mysqlServer = () => testServer('mysql');
 
 /** sync-link's schema in test databases. */
 export const PG_META_SCHEMA = 'sync_link';
@@ -91,7 +98,9 @@ export interface TestTarget {
 
 /** A fresh database with the sample data (and `extraSql` run after it). */
 export async function createTestTarget({ type = TEST_DB, extraSql = '' }: { type?: TestDbType; extraSql?: string } = {}): Promise<TestTarget> {
-  return type === 'postgres' ? createPostgres(extraSql) : createSqlite(extraSql);
+  if (type === 'postgres') return createPostgres(extraSql);
+  if (type === 'mysql') return createMysql(extraSql);
+  return createSqlite(extraSql);
 }
 
 function createSqlite(extraSql: string): TestTarget {
@@ -212,7 +221,7 @@ function friendly(result: pg.QueryResult<unknown[]>): Record<string, unknown>[] 
   );
 }
 
-async function pgSql(server: PgServer, database: string): Promise<TestSql> {
+async function pgSql(server: TestServer, database: string): Promise<TestSql> {
   const client = new pg.Client({ ...server, database, types: PG_PARSERS, options: '-c TimeZone=UTC' });
   client.on('error', () => undefined);
   await client.connect();
@@ -297,6 +306,129 @@ async function createPostgres(extraSql: string): Promise<TestTarget> {
       await drop.connect();
       try {
         await drop.query(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`);
+      } finally {
+        await drop.end();
+      }
+    },
+  };
+}
+
+/** Values as the MySQL dialect returns them (int64 as bigint, decimals and dates as text). */
+const MYSQL_OPTIONS = {
+  supportBigNumbers: true,
+  bigNumberStrings: true,
+  dateStrings: true,
+  jsonStrings: true,
+  allowPublicKeyRetrieval: true,
+  charset: 'utf8mb4',
+  typeCast: ((field, next) => {
+    const v = next();
+    if (v !== null && field.type === 'LONGLONG') return BigInt(String(v));
+    return v;
+  }) as mysql.TypeCast,
+} satisfies mysql.ConnectionOptions;
+
+export async function mysqlSql(server: TestServer, database: string): Promise<TestSql> {
+  const db = await mysql.createConnection({ ...server, database, multipleStatements: true, ...MYSQL_OPTIONS });
+  db.on('error', () => undefined);
+  // The tests' SQL quotes names with " and joins text with || (as PostgreSQL and SQLite do): only on the tests' own connections.
+  await db.query("SET SESSION time_zone = '+00:00', sql_mode = CONCAT_WS(',', NULLIF(@@SESSION.sql_mode, ''), 'ANSI_QUOTES,PIPES_AS_CONCAT')");
+  const bind = (params: unknown[]) => params.map((v) => (v instanceof Uint8Array && !Buffer.isBuffer(v) ? Buffer.from(v) : typeof v === 'bigint' ? v.toString() : v));
+  const q = async (sql: string, params: unknown[]) => {
+    const [rows, fields] = await db.query({ sql, rowsAsArray: true }, bind(params));
+    return { rows: rows as unknown as unknown[][], fields: (fields ?? []) as mysql.FieldPacket[] };
+  };
+  /** Numbers as numbers: BIGINT and DECIMAL fields of friendly rows. */
+  const friendly = ({ rows, fields }: { rows: unknown[][]; fields: mysql.FieldPacket[] }) =>
+    rows.map((row) =>
+      Object.fromEntries(
+        fields.map((f, i) => {
+          const v = row[i];
+          if (v !== null && (f.type === 8 || f.type === 246)) return [f.name, Number(v)];
+          return [f.name, v];
+        }),
+      ),
+    );
+  let open = true;
+  return {
+    type: 'mysql',
+    exec: async (sql) => void (await db.query(sql)),
+    run: async (sql, ...params) => ((await db.query(sql, bind(params)))[0] as mysql.ResultSetHeader).affectedRows,
+    all: async <T>(sql: string, ...params: unknown[]) => friendly(await q(sql, params)) as T[],
+    get: async <T>(sql: string, ...params: unknown[]) => friendly(await q(sql, params))[0] as T | undefined,
+    column: async <T>(sql: string, ...params: unknown[]) => friendly(await q(sql, params)).map((r) => Object.values(r)[0]) as T[],
+    raw: async (sql, ...params) => (await q(sql, params)).rows,
+    withOrigin: async (origin, work) => {
+      await db.query('SET @sync_link_origin = ?', [origin]);
+      await db.query('START TRANSACTION');
+      try {
+        await work();
+        await db.query('COMMIT');
+      } catch (err) {
+        await db.query('ROLLBACK').catch(() => undefined);
+        throw err;
+      } finally {
+        await db.query('SET @sync_link_origin = NULL');
+      }
+    },
+    meta: (name) => `\`${database}\`.\`${name}\``,
+    close: async () => {
+      if (open) await db.end().catch(() => undefined);
+      open = false;
+    },
+  };
+}
+
+/** A connection to the MySQL server without a database (to create and drop test databases). */
+export const mysqlAdmin = (server: TestServer) => mysql.createConnection({ ...server, multipleStatements: true, ...MYSQL_OPTIONS });
+
+async function createMysql(extraSql: string): Promise<TestTarget> {
+  const server = mysqlServer();
+  if (!server) throw new Error('No MySQL server for tests: set TEST_DB=mysql and TEST_DB_HOST');
+  const database = `sl_test_${process.pid}_${Date.now().toString(36)}_${++databases}`;
+  const admin = await mysqlAdmin(server);
+  try {
+    await admin.query(`CREATE DATABASE \`${database}\` CHARACTER SET utf8mb4`);
+  } finally {
+    await admin.end();
+  }
+  const opened: TestSql[] = [];
+  const connect = async () => {
+    const sql = await mysqlSql(server, database);
+    opened.push(sql);
+    return sql;
+  };
+  const sql = await connect();
+  await sql.exec(SAMPLE_SQL.mysql + extraSql);
+  const settings: DialectSettings = {
+    type: 'mysql',
+    url: null,
+    host: server.host,
+    port: server.port,
+    database,
+    user: server.user,
+    password: server.password,
+    ssl: 'off',
+    metaSchema: null,
+  };
+  return {
+    type: 'mysql',
+    settings,
+    env: {
+      DB_TYPE: 'mysql',
+      DB_HOST: server.host,
+      DB_PORT: String(server.port),
+      DB_NAME: database,
+      DB_USER: server.user,
+      DB_PASSWORD: server.password,
+    },
+    sql,
+    connect,
+    close: async () => {
+      for (const s of opened) await s.close();
+      const drop = await mysqlAdmin(server);
+      try {
+        await drop.query(`DROP DATABASE IF EXISTS \`${database}\``);
       } finally {
         await drop.end();
       }

@@ -55,7 +55,7 @@ export const TRACKED = ['regions', 'customers', 'work_orders', 'products'];
 export type World = Awaited<ReturnType<typeof world>>;
 
 /**
- * Server with the sample database (TEST_DB: sqlite or postgres), tracking, a published profile
+ * Server with the sample database (TEST_DB: sqlite, postgres or mysql), tracking, a published profile
  * and the user anna (region 1).
  */
 export async function world({ tables = TABLES, tracked = TRACKED, env = {} as Record<string, string>, live = {} as Partial<LiveOptions>, extraSql = '' } = {}) {

@@ -166,7 +166,8 @@ describe('pruning recorded deletes', () => {
   it('prunes everything when no device synchronizes', async () => {
     const w = await world();
     await w.other.run(`DELETE FROM work_order_lines`);
-    await w.other.run(`DELETE FROM work_orders WHERE id NOT IN (SELECT id FROM work_orders LIMIT 1)`);
+    const [keep] = await w.other.column('SELECT id FROM work_orders ORDER BY id');
+    await w.other.run('DELETE FROM work_orders WHERE id <> ?', keep);
     const version = await w.version();
     expect(await w.maintenance.pruneTracking()).toMatchObject({ ok: true, upTo: version, oldestDevice: null });
   });

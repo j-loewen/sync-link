@@ -39,13 +39,13 @@ server retries every 30 seconds.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `DB_TYPE` | — | `sqlite` or `postgres`. More types follow (MySQL/MariaDB, SQL Server, Oracle). |
+| `DB_TYPE` | — | `sqlite`, `postgres`, `mysql` or `mariadb` (the same adapter). More types follow (SQL Server, Oracle). |
 | `DB_FILE` | — | SQLite: path of the database file **inside the container**, e.g. `/target/business.db`. |
-| `DB_HOST` | — | PostgreSQL: host name or IP address of the database server. |
-| `DB_PORT` | `5432` | PostgreSQL: its port. |
-| `DB_NAME` | — | PostgreSQL: the database. |
-| `DB_USER` | `postgres` | PostgreSQL: the user sync-link signs in as ([permissions](databases.md#the-database-user)). |
-| `DB_PASSWORD` | — | PostgreSQL: its password. |
-| `DB_URL` | — | PostgreSQL: the whole connection as `postgres://user:password@host:port/database?sslmode=...`, instead of the five above. |
-| `DB_SSL` | `off` | PostgreSQL: `on` connects with TLS and verifies the server's certificate; `no-verify` uses TLS without verifying it. |
-| `DB_META_SCHEMA` | `sync_link` | PostgreSQL: the schema of sync-link's own objects (created if missing). |
+| `DB_HOST` | — | Database servers: host name or IP address. |
+| `DB_PORT` | `5432` / `3306` | Database servers: the port (PostgreSQL / MySQL and MariaDB). |
+| `DB_NAME` | — | Database servers: the database. |
+| `DB_USER` | `postgres` / `root` | Database servers: the user sync-link signs in as ([PostgreSQL permissions](databases.md#the-database-user), [MySQL permissions](databases.md#the-database-user-1)). |
+| `DB_PASSWORD` | — | Database servers: its password. |
+| `DB_URL` | — | Database servers: the whole connection as `postgres://user:password@host:port/database?sslmode=...` or `mysql://user:password@host:port/database`, instead of the five above. |
+| `DB_SSL` | `off` | Database servers: `on` connects with TLS and verifies the server's certificate; `no-verify` uses TLS without verifying it. |
+| `DB_META_SCHEMA` | `sync_link` / — | Where sync-link's own objects go. PostgreSQL: their schema (created if missing). MySQL and MariaDB: a database of their own (created if missing); empty: the target database. |

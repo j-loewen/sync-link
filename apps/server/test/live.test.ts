@@ -185,7 +185,7 @@ describe('live notifications: admin changes', () => {
   it('notices tracking that was removed and installed again outside sync-link', async () => {
     const w = await world({ env: POLL });
     const { live } = await online(w);
-    await w.other.run(`UPDATE ${w.other.meta('_sl_meta')} SET value = 'another-installation' WHERE key = 'installation_id'`);
+    await w.other.run(`UPDATE ${w.other.meta('_sl_meta')} SET "value" = 'another-installation' WHERE "key" = 'installation_id'`);
     expect(await live.next()).toEqual({ type: 'sync', reason: 'profile' });
   });
 

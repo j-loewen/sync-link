@@ -8,7 +8,7 @@ The **Database** page of the web UI shows whether the connection works, and ever
 columns, keys and how each column type is synchronized ("sync type"). A table needs a **primary
 key** to be synchronized; tables without one are marked.
 
-Supported so far: **SQLite** and **PostgreSQL**. MySQL/MariaDB, SQL Server and Oracle follow, one at a time.
+Supported so far: **SQLite**, **PostgreSQL**, **MySQL** and **MariaDB**. SQL Server and Oracle follow, one at a time.
 
 ## Sync types
 
@@ -220,3 +220,119 @@ values are sent in UTC (`2026-12-15T10:00:00Z`); sync-link's own connections use
   session that writes) hides changes from sync-link; change tracking shows disabled triggers as
   **Triggers missing**.
 
+## MySQL and MariaDB
+
+One adapter serves both (MySQL 8.0 or newer, MariaDB 10.6 or newer); it asks the server which one
+it is and handles the few differences itself.
+
+```env
+DB_TYPE=mysql            # or mariadb: the same
+DB_HOST=db.example.lan
+#DB_PORT=3306
+DB_NAME=erp
+DB_USER=sync_link
+DB_PASSWORD=...
+#DB_SSL=off              # on: TLS, the server's certificate is verified; no-verify: TLS without checking it
+#DB_META_SCHEMA=         # a database of its own for sync-link's tables; empty: the target database
+```
+
+or the whole connection as one URL: `DB_URL=mysql://sync_link:...@db.example.lan:3306/erp`.
+
+The tables of the database `DB_NAME` are shown and can be synchronized (MySQL's databases are what
+other databases call schemas; tables of other databases are not offered).
+
+With `DB_SSL=off` and MySQL 8's default sign-in (`caching_sha2_password`), the driver fetches the
+server's public key to send the password: use `DB_SSL=on` where the network between sync-link and
+the database is not trusted.
+
+### The database user
+
+Give sync-link a user of its own. It needs:
+
+- `SELECT` on the synchronized tables (and on tables their row filters read); `INSERT`, `UPDATE`,
+  `DELETE` on the tables devices write to;
+- for change tracking: the `TRIGGER` privilege on the tracked tables, and `CREATE` and `DROP` for
+  sync-link's own `_sl_*` tables: on the target database, or on the database `DB_META_SCHEMA`
+  (sync-link creates it if it may);
+- when **binary logging** is on (the default of MySQL 8, used for replication and point-in-time
+  recovery), MySQL lets only users with `SUPER` create triggers, unless the server setting
+  `log_bin_trust_function_creators` is `1`. Set it (a decision for the database's administrator), or
+  install change tracking once with an administrator's account.
+
+```sql
+CREATE USER 'sync_link'@'%' IDENTIFIED BY '...';
+GRANT SELECT, INSERT, UPDATE, DELETE, TRIGGER, CREATE, DROP ON erp.* TO 'sync_link'@'%';
+-- MySQL with binary logging, if you choose so:  SET PERSIST log_bin_trust_function_creators = 1;
+```
+
+The triggers run with the rights of the user who installed them (their `DEFINER`): the other
+applications' users need no rights on sync-link's tables. **Do not drop or rename that user while
+tracking is installed**: MySQL would then refuse every write to the tracked tables. Remove the
+tracking first.
+
+| Native type | Sync type |
+|---|---|
+| `tinyint(1)` (`BOOLEAN`), `bit(1)` | `bool` |
+| `tinyint`, `smallint`, `mediumint`, `int`, `year` | `int32` (`int unsigned`: `int64`) |
+| `bigint` | `int64` (`bigint unsigned`: `decimal(20,0)`) |
+| `decimal(p,s)` | `decimal` |
+| `float`, `double` | `float` |
+| `varchar(n)`, `char(n)` | `string(n)` |
+| `text` types, `json`, `enum`, `set` | `text` |
+| `date` | `date` |
+| `datetime`, `timestamp` | `datetime` |
+| `uuid` (MariaDB) | `guid` |
+| `binary`, `varbinary`, `blob` types | `binary` |
+| `time`, `bit(n)`, spatial types, ... | unsupported |
+
+`AUTO_INCREMENT` columns are assigned by the database (auto in the schema browser). MySQL has no
+guid type: a UUID in `char(36)` is `string(36)`, sent as stored. `timestamp` values are sent in UTC
+(`2026-12-15T10:00:00Z`), `datetime` values as stored; date and time values from devices are
+written in UTC without an offset (MySQL and MariaDB take no `Z`). Zero dates (`0000-00-00`) are sent
+as null. Text keys are compared the way the column's collation compares them (often case-insensitive).
+
+sync-link's own connections set, for themselves only: the time zone UTC, `STRICT_ALL_TABLES` (a
+device's value that does not fit is refused instead of cut off), and how long they wait for locks.
+Because of the UTC time zone, a `DEFAULT CURRENT_TIMESTAMP` of a `datetime` column is filled in UTC in
+rows that devices insert; applications that write local time into such a column should give the
+column a default in the profile instead (or store `timestamp`, which MySQL keeps in UTC anyway).
+
+### Change tracking in MySQL and MariaDB
+
+**Change tracking** creates these objects; nothing else in the database is changed:
+
+| Object | What it is |
+|---|---|
+| `_sl_meta` | Installation id, the version of these objects, how far recorded deletes were pruned |
+| `_sl_state` | The change counter |
+| `_sl_tables` | The tracked tables |
+| `_sl_log_<table>` | What the triggers write: one row per change, not numbered yet |
+| `_sl_track_<table>` | One row per changed row of the table: its key, the number of its last change, deleted or not, origin, time |
+| triggers `_sl_ins_<table>`, `_sl_upd_<table>`, `_sl_del_<table>` on the table | AFTER INSERT / UPDATE / DELETE |
+| `_sl_batches`, `_sl_keys` | Results of the devices' change batches and keys given to rows inserted with temporary keys |
+
+All of them are in the target database, or in the database `DB_META_SCHEMA` (except the triggers,
+which MySQL keeps with their table). A database sync-link created is removed again by **Remove from
+the database** when it is empty. Use one `DB_META_SCHEMA` database per target database.
+
+- The triggers only append a row to the table's log: they never wait for sync-link, and writers of
+  different rows never wait for each other there. sync-link numbers the logged changes in the order
+  they become visible (it reads committed rows only), each time before it reads changes, and moves
+  them into the tracking table. So a device never misses a change of a long transaction that commits
+  after newer ones.
+- Numbering uses `READ COMMITTED` on sync-link's own tables. With `binlog_format = STATEMENT` MySQL
+  refuses that: keep the default `ROW` (MySQL) or `MIXED` (MariaDB).
+- **`TRUNCATE TABLE` runs no triggers** in MySQL: devices keep the rows until the table is loaded
+  again. After truncating a tracked table, **Repair** it in change tracking: devices load it again.
+- sync-link's own writes carry the device they came from in the user variable `@sync_link_origin` of
+  its own connection, set for the time of its transaction only.
+- Rows that sync-link changes for a device are locked (`SELECT ... FOR UPDATE`) from reading them to
+  the end of the batch. A batch waits at most 10 seconds for rows other transactions hold
+  (`innodb_lock_wait_timeout` of sync-link's connections); then the device retries later.
+- A row filter runs in a read-only transaction, as a prepared statement (one statement only; its
+  variables are bound by the server). Queries of the admin (previews, the user source) and row
+  filters may run 30 seconds at most (`max_execution_time` in MySQL, `max_statement_time` in MariaDB).
+- MySQL cannot change tables and triggers in one transaction: installing or repairing tracking takes
+  a few steps. Devices that sync meanwhile load the table again afterwards.
+- A migration that drops and recreates a table loses its triggers: change tracking shows **Triggers
+  missing**; **Repair** it. `ALTER TABLE` keeps them.

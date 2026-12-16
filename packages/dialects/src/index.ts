@@ -1,3 +1,4 @@
+import { MysqlDialect } from './mysql';
 import { PostgresDialect } from './postgres';
 import { SqliteDialect } from './sqlite';
 import type { Dialect, DialectSettings } from './types';
@@ -5,6 +6,7 @@ import type { Dialect, DialectSettings } from './types';
 export * from './types';
 export { sqliteLogicalType } from './sqlite/types';
 export { postgresLogicalType } from './postgres/types';
+export { mysqlLogicalType } from './mysql/types';
 
 export function createDialect(settings: DialectSettings): Dialect {
   switch (settings.type) {
@@ -12,5 +14,7 @@ export function createDialect(settings: DialectSettings): Dialect {
       return new SqliteDialect(settings.file);
     case 'postgres':
       return new PostgresDialect(settings);
+    case 'mysql':
+      return new MysqlDialect(settings);
   }
 }
