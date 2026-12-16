@@ -6,3 +6,6 @@ data/
 .env
 .env.dev
 coverage/
+
+# Built plugin JavaScript (npm run build -w @sync-link/client-cordova)
+clients/cordova/plugin/www/

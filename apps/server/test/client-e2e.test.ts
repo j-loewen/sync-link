@@ -11,6 +11,8 @@ import type { FastifyInstance } from 'fastify';
 import { describe, expect, it } from 'vitest';
 import { httpTransport, liveSocket, MemoryStore, SyncClient, SyncError, type ClientEvent, type ClientStore, type Transport } from '@sync-link/client-core';
 import { SqliteStore } from '@sync-link/client-node-sqlite';
+import { CordovaSqliteStore } from '@sync-link/client-cordova';
+import { fakeCordovaStore } from '@sync-link/client-cordova/testing';
 import { runCli } from '@sync-link/demo-cli';
 import type { DeviceDto, WireRow } from '@sync-link/protocol';
 import { CUSTOMERS, day, LINES, PRODUCTS, REGIONS, world, WORK_ORDERS, type World } from './sync-world';
@@ -48,9 +50,11 @@ class FlakyNet implements Transport {
   }
 }
 
-const STORES: [string, () => ClientStore][] = [
+const STORES: [string, () => ClientStore | Promise<ClientStore>][] = [
   ['sqlite', () => new SqliteStore(':memory:')],
   ['memory', () => new MemoryStore()],
+  // cordova-sqlite-storage's own JavaScript on a fake native side (SQLite in memory).
+  ['cordova', async () => (await fakeCordovaStore()).store],
 ];
 
 const order = (rows: WireRow[], key: string[]) => {
@@ -61,7 +65,7 @@ const order = (rows: WireRow[], key: string[]) => {
 describe.each(STORES)('client with the %s store', (_name, makeStore) => {
   async function device(w: World, { pageSize = 500, batchSize = 100, username = 'anna' } = {}) {
     const net = new FlakyNet(w.sync);
-    const store = makeStore();
+    const store = await makeStore();
     const client = await SyncClient.open({ store, transport: net, deviceName: 'Test tablet', platform: 'test', pageSize, batchSize });
     await client.login(username, 'password123');
     return { client, net, store };
@@ -89,6 +93,9 @@ describe.each(STORES)('client with the %s store', (_name, makeStore) => {
       // Ordinary tables the app can read with SQL.
       expect(store.db.prepare('SELECT name FROM customers ORDER BY id').pluck().all()).toEqual(['Bakery Miller', 'Garage Schmidt']);
       expect(store.db.prepare('SELECT count(*) FROM work_order_lines').pluck().get()).toBe(0);
+    }
+    if (store instanceof CordovaSqliteStore) {
+      expect(await store.query('SELECT name FROM customers ORDER BY id')).toEqual([{ name: 'Bakery Miller' }, { name: 'Garage Schmidt' }]);
     }
 
     // Another application writes; a customer moves to another region (leaves the device's rows).

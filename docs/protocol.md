@@ -29,6 +29,10 @@ a **device token**. It sends the token with every other request:
 Authorization: Bearer <token>
 ```
 
+Apps in a browser or WebView (Cordova) call the sync port from another origin: it answers CORS
+preflights and allows the origins of `SYNC_CORS_ORIGINS` (any by default), without credentials.
+The token travels in the header, never in a cookie.
+
 Tokens do not expire: devices may be offline for weeks. The admin can **revoke** a device (the
 token stops working; signing in again works) or **block** it (refused, also when signing in again).
 

@@ -28,16 +28,3 @@ export type LiveServerMessage =
   | { type: 'sync'; reason: LiveSyncReason }
   | { type: 'pong' };
 
-/** WebSocket close codes (the close reason carries the error code, e.g. "device_blocked"). */
-export const LIVE_CLOSE = {
-  /** Not JSON or not a known message. */
-  badMessage: 4400,
-  /** No, unknown or revoked token: sign in again. Do not reconnect before that. */
-  invalidToken: 4401,
-  /** Blocked device or disabled user: do not reconnect. */
-  forbidden: 4403,
-  /** No `auth` message in time. */
-  authTimeout: 4408,
-  /** The same device connected again; this connection is closed. Do not reconnect from it. */
-  replaced: 4409,
-} as const;

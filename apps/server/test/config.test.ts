@@ -21,6 +21,13 @@ describe('config', () => {
     expect(() => loadConfig({ SYNC_LOG_DAYS: '1.5' })).toThrow(/SYNC_LOG_DAYS/);
   });
 
+  it('reads the web origins allowed on the sync API', () => {
+    expect(loadConfig({}).syncCorsOrigins).toBe('*');
+    expect(loadConfig({ SYNC_CORS_ORIGINS: 'none' }).syncCorsOrigins).toEqual([]);
+    expect(loadConfig({ SYNC_CORS_ORIGINS: 'https://LocalHost/, app://localhost' }).syncCorsOrigins).toEqual(['https://localhost', 'app://localhost']);
+    expect(() => loadConfig({ SYNC_CORS_ORIGINS: 'localhost' })).toThrow(/SYNC_CORS_ORIGINS/);
+  });
+
   it('reads the target database settings, and keeps their mistakes as a readable error', () => {
     expect(loadConfig({}).targetDb).toBeUndefined();
     expect(loadConfig({ DB_TYPE: 'sqlite' }).targetDb).toEqual({ invalid: expect.stringMatching(/DB_FILE/) });

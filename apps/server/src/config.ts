@@ -42,6 +42,11 @@ export interface AppConfig {
    * them (TRACKING_KEEP_DAYS, 1–3650); devices away longer load their tables again.
    */
   trackingKeepDays: number;
+  /**
+   * Web origins that may call the sync API from a browser or WebView (SYNC_CORS_ORIGINS): '*' (any),
+   * a list, or [] (none). Devices authenticate with a bearer token, never with cookies.
+   */
+  syncCorsOrigins: '*' | string[];
 }
 
 function bool(value: string | undefined, fallback: boolean): boolean {
@@ -145,6 +150,26 @@ function server(env: NodeJS.ProcessEnv, type: 'postgres' | 'mysql' | 'mssql' | '
   return { type, ...common, user: env.DB_USER?.trim() || 'postgres', metaSchema: env.DB_META_SCHEMA?.trim() || 'sync_link' };
 }
 
+/** '*' (the default), 'none', or origins separated by commas or spaces. */
+function corsOrigins(value: string | undefined): '*' | string[] {
+  const v = value?.trim() ?? '';
+  if (v === '' || v === '*') return '*';
+  if (v.toLowerCase() === 'none') return [];
+  return v
+    .split(/[\s,]+/)
+    .filter(Boolean)
+    .map((origin) => {
+      let url: URL;
+      try {
+        url = new URL(origin);
+      } catch {
+        throw new Error(`SYNC_CORS_ORIGINS: "${origin}" is not an origin (like https://localhost)`);
+      }
+      // Schemes without an origin of their own (app://localhost on iOS): as written, lowercase.
+      return url.origin !== 'null' ? url.origin : origin.replace(/\/+$/, '').toLowerCase();
+    });
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const dataDir = path.resolve(env.DATA_DIR ?? './data');
   const adminPort = port(env, 'ADMIN_PORT', 3000);
@@ -166,5 +191,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     livePollMs: seconds(env, 'LIVE_POLL_SECONDS', 2, 0.1, 300),
     syncLogDays: days(env, 'SYNC_LOG_DAYS', 30),
     trackingKeepDays: days(env, 'TRACKING_KEEP_DAYS', 30),
+    syncCorsOrigins: corsOrigins(env.SYNC_CORS_ORIGINS),
   };
 }

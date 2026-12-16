@@ -189,8 +189,15 @@ last_seen, blocked) · profiles (draft JSON) · profile_versions (immutable publ
      that change (a second change of a column conflicted with the first).
    - 15b ✅ live notifications in the client (WebSocket with backoff and pings, sync on `hello`/`sync`, stops
      when signed out, blocked or replaced) and the demo CLI (`npm run demo`) to try it against the Docker server.
-16. **Later:** Cordova plugin (reuses the TS core), .NET core + SQLite / MSSQL libraries (a port that follows
-    `docs/protocol.md` and is checked against the shared JSON fixtures).
+16. **More clients**, in two steps:
+   - 16a ✅ Cordova: `@sync-link/client-cordova` (`clients/cordova`: `CordovaSqliteStore` on cordova-sqlite-storage,
+     which commits its transactions when a callback returns, so the store runs single statements and its own
+     BEGIN/COMMIT, one transaction after the other; int64 read as text, binary stored as base64 text) and a
+     plugin (`clients/cordova/plugin`: `window.syncLink`, one bundled file without the API schemas). Tested with
+     the plugin's own JavaScript on a fake native side, in the end-to-end suite. The sync port answers CORS
+     (`SYNC_CORS_ORIGINS`) for WebView origins; client ids fall back to `getRandomValues` outside secure contexts.
+   - 16b .NET core + SQLite / MSSQL libraries (netstandard2.0 + net8.0; a port that follows `docs/protocol.md`
+     and is checked against the shared JSON fixtures).
 
 ## Verification
 - Every milestone: `npm run typecheck` and `npm test` (vitest; config DB in memory, SQLite target DB in a temp file).

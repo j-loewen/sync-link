@@ -23,6 +23,7 @@ npm run build                     # web + server bundle (apps/server/dist)
 npm run db:generate -w @sync-link/server -- --name <what-changed>
 npm run sample-db                 # creates apps/server/data/sample.db (samples/sample.sql)
 npm run demo -- <command>         # demo client (clients/demo-cli): login <sync url> <user>, sync, watch, rows, ...
+npm run build -w @sync-link/client-cordova   # the Cordova plugin's JavaScript (clients/cordova/plugin/www)
 ```
 
 ## Layout
@@ -51,7 +52,10 @@ packages/dialects/ one adapter per target database type behind the `Dialect` int
                    another application"; the server tests use it too (TEST_DB selects the database)
 clients/core/      @sync-link/client-core: SyncClient (the client contract, storage-agnostic), ClientStore
                    interface (store.ts), httpTransport, live.ts (WebSocket with reconnects), MemoryStore;
-                   clients/node-sqlite/: SqliteStore; clients/demo-cli/: the demo CLI (cli.ts runCli).
+                   clients/node-sqlite/: SqliteStore; clients/demo-cli/: the demo CLI (cli.ts runCli);
+                   clients/cordova/: CordovaSqliteStore (cordova-sqlite-storage), plugin/ (plugin.xml; www/ is
+                   built by `npm run build -w @sync-link/client-cordova`), test/fake-plugin.ts (the plugin's JS
+                   on better-sqlite3).
                    apps/server/test/client-e2e.test.ts runs the client against the server (docs/clients.md)
 samples/           sample.sql: sample business database (`npm run sample-db` creates it)
 ```
@@ -113,6 +117,9 @@ samples/           sample.sql: sample business database (`npm run sample-db` cre
   (conflicts, read-only columns, defaults), the device converges without pulling its own changes.
   A batch is applied once (`_sl_batches`, same transaction); permissions always come from the latest
   profile version, names from the version the device pushed for.
+- **Client code stays small and browser-safe.** `protocol`, `core`, `client-core` are `sideEffects: false`: no
+  import side effects; constants a client needs at run time go in `protocol/src/constants.ts` (no zod), or the
+  Cordova bundle pulls in every schema (its test checks the size). No Node APIs in client-core.
 - **Published profile versions are immutable.** Devices move between versions by `diffSchemas` ops;
   a change to the diff or op set needs a fixture case in `packages/protocol/fixtures/schema-ops.json`.
 - **Don't add dependencies that need install scripts or a native build** (`.npmrc` and the Dockerfile

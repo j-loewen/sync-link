@@ -21,6 +21,7 @@ All settings are environment variables. With Docker Compose they go in `.env` ne
 | `LIVE_POLL_SECONDS` | `2` | While devices are connected live: how often the server checks the database for new changes (one small query), in seconds (0.1–300). Devices are told within about this time. |
 | `SYNC_LOG_DAYS` | `30` | Days the sync log keeps its entries (1–3650). |
 | `TRACKING_KEEP_DAYS` | `30` | Recorded deletes in the tracking tables are pruned once every device that synchronized within this many days has pulled them (1–3650). A device away longer loads its tables again on its next sync. |
+| `SYNC_CORS_ORIGINS` | `*` | Web origins that may call the sync API from a browser or WebView app (CORS), e.g. `https://localhost,app://localhost` for Cordova on Android and iOS; `*` for any, `none` for no browser app. `*` is safe: devices authenticate with a token they hold, never with cookies. The admin API never answers other origins. |
 | `LOG_LEVEL` | `info` | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`. |
 | `TZ` | `UTC` | Time zone of log timestamps. |
 

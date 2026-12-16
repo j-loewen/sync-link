@@ -9,6 +9,7 @@ import type { AppServices } from './app-services';
 import { syncAuthRoutes } from './routes/sync/auth';
 import { syncDataRoutes } from './routes/sync/data';
 import { installSyncLog } from './services/sync-log';
+import { installSyncCors } from './plugins/cors';
 import type { TargetDb } from './target/target-db';
 import { childLogger, type Logger } from './logger';
 
@@ -28,6 +29,7 @@ export async function buildSyncApp(config: AppConfig, db: Db, target: TargetDb, 
   });
   installErrorHandler(app);
   installSyncLog(app, db);
+  installSyncCors(app, config.syncCorsOrigins);
 
   app.addHook('onSend', async (_req, reply, payload) => {
     reply.header('X-Content-Type-Options', 'nosniff');

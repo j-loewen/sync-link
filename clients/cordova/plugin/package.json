@@ -1,0 +1,16 @@
+{
+  "name": "sync-link-cordova",
+  "version": "0.1.0",
+  "description": "sync-link for Cordova apps (window.syncLink); built from @sync-link/client-cordova",
+  "private": true,
+  "cordova": {
+    "id": "sync-link-cordova",
+    "platforms": ["android", "ios", "browser"]
+  },
+  "keywords": ["ecosystem:cordova", "cordova-android", "cordova-ios", "cordova-browser"],
+  "engines": {
+    "cordovaDependencies": {
+      "0.1.0": { "cordova": ">=10.0.0" }
+    }
+  }
+}

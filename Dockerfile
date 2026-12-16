@@ -16,6 +16,7 @@ COPY packages/protocol/package.json packages/protocol/
 COPY packages/core/package.json packages/core/
 COPY packages/dialects/package.json packages/dialects/
 COPY clients/core/package.json clients/core/
+COPY clients/cordova/package.json clients/cordova/
 COPY clients/node-sqlite/package.json clients/node-sqlite/
 COPY clients/demo-cli/package.json clients/demo-cli/
 # No install scripts needed: native modules ship prebuilt binaries.

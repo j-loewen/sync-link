@@ -9,6 +9,7 @@ records each change in an **outbox** and sends it with the next sync. Everything
 |---|---|
 | `@sync-link/client-core` (`clients/core`) | The client in TypeScript, independent of the local database: `SyncClient`, the `ClientStore` interface, an HTTP transport, and `MemoryStore` (in memory; for tests and as the reference for new stores). |
 | `@sync-link/client-node-sqlite` (`clients/node-sqlite`) | `SqliteStore`: the local database is a SQLite file (Node, Electron), through `better-sqlite3`. |
+| `@sync-link/client-cordova` (`clients/cordova`) | `CordovaSqliteStore`: the local database is SQLite through the Cordova plugin cordova-sqlite-storage; and a Cordova plugin with everything in one file (`window.syncLink`) ([below](#cordova)). |
 | `@sync-link/demo-cli` (`clients/demo-cli`) | A command-line app on top of both, to try sync-link ([below](#demo-cli)). |
 
 ## Using the TypeScript client
@@ -116,6 +117,56 @@ Values are JSON where they parse (`42`, `true`, `null`, `"007"`), else text. Key
 `a=1,b=2` for keys of several columns. Two devices: two `--db` files. Refused local changes and the
 server's conflicts are printed with their reason.
 
+## Cordova
+
+`@sync-link/client-cordova` (`clients/cordova`) is the same client with `CordovaSqliteStore`: the
+local database is SQLite through the plugin
+[cordova-sqlite-storage](https://github.com/storesafe/cordova-sqlite-storage) (Android, iOS, browser).
+
+**As a plugin** (apps without a bundler): build its JavaScript, then add it to the app. It brings
+cordova-sqlite-storage along.
+
+```sh
+npm run build -w @sync-link/client-cordova      # clients/cordova/plugin/www/sync-link.js
+cordova plugin add /path/to/sync-link/clients/cordova/plugin
+```
+
+```js
+document.addEventListener('deviceready', async () => {
+  const { SyncClient, CordovaSqliteStore, httpTransport, liveSocket } = window.syncLink;
+  const store = await CordovaSqliteStore.open({ name: 'sync.db', location: 'default' });
+  const client = await SyncClient.open({ store, transport: httpTransport(SYNC_URL), deviceName: 'Anna\'s phone', platform: 'android' });
+  if (!(await client.account())) await client.login('anna', password);
+  client.startLive(liveSocket(SYNC_URL));
+  document.addEventListener('resume', () => client.sync().catch(() => {}));  // the WebView sleeps in the background
+
+  const customers = await store.query('SELECT * FROM customers WHERE region_id = ? ORDER BY name', [1]);
+  await client.insert('customers', { name: 'Corner Shop', region_id: 1 });
+});
+```
+
+**With a bundler** (webpack, Vite, ...): import `SyncClient`, `httpTransport` and `liveSocket` from
+`@sync-link/client-core` and `CordovaSqliteStore` from `@sync-link/client-cordova`, and add the plugin
+cordova-sqlite-storage to the app yourself. `CordovaSqliteStore.open(db)` also takes a database the
+app opened.
+
+- **Read with `store.query(sql, params)`**, write tables of the app's own with `store.execute(...)`.
+  Both wait while a sync step runs. The plugin commits its transactions as soon as a callback
+  returns, which does not fit async code, so the store opens and ends its own transactions and runs
+  them one after the other. Don't use `db.transaction()` on the same database: its `BEGIN` fails
+  while a sync step runs.
+- **Values** as in SQLite on Node, except `binary`: stored as base64 text (the plugin cannot pass
+  BLOBs on every platform). Big `int64` values stay exact (read as text).
+- **Network:** the page's origin (`https://localhost` on Android, `app://localhost` on iOS) differs
+  from the server's, so the sync port answers CORS (`SYNC_CORS_ORIGINS`, any origin by default).
+  The app's Content-Security-Policy must allow the sync URL in `connect-src`, both `https:` and
+  `wss:` (live). Use HTTPS for the sync URL; a test server over plain `http` also needs the app to
+  allow cleartext traffic to it (Android's network security config, iOS's App Transport Security).
+- Keep the plugin's default SQLite on Android (`androidDatabaseProvider: 'system'` may be too old to
+  drop or rename columns).
+- Every statement is one call to the native side, so loading tens of thousands of rows takes
+  seconds on a phone.
+
 ## What the client stores
 
 | Where | What |
@@ -129,13 +180,17 @@ server's conflicts are printed with their reason.
 Implement `ClientStore` (`clients/core/src/store.ts`): a transaction, key-value meta, the outbox,
 row reads and writes by key, and one method that applies a schema operation to real tables.
 `MemoryStore` is the simplest complete example; `SqliteStore` shows type mapping and table
-rebuilds. The sync logic (bases, unsent columns, temporary keys) stays in `SyncClient`.
+rebuilds; `CordovaSqliteStore` a database whose driver is asynchronous and has no transactions to
+hold across `await`. The sync logic (bases, unsent columns, temporary keys) stays in `SyncClient`.
 
 ## Testing
 
 - `clients/core/test`: the client against a scripted server (bases, folding into unsent inserts,
   schema operations that do not fit).
 - `clients/node-sqlite/test`: types and schema operations on real SQLite tables.
+- `clients/cordova/test`: the same with cordova-sqlite-storage's own JavaScript on a fake native side
+  (`fake-plugin.ts`: SQLite in memory, asynchronous answers, integers as JavaScript numbers like the
+  real one); transactions one after the other with the app's reads in between; the built plugin file.
 - `apps/server/test/client-e2e.test.ts`: the client against the real server over a network that
   loses requests and responses, once with each store: offline edits, temporary keys, conflicts,
   interrupted loads, a new profile version with renames, a revoked token, another user; live

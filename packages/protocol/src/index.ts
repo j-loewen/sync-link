@@ -3,6 +3,7 @@
  * Consumed as TypeScript source (no build). The device protocol may only grow: old clients
  * meet new servers and the other way round. docs/protocol.md describes it language-neutrally.
  */
+export * from './constants';
 export * from './admin-auth';
 export * from './admin-conflicts';
 export * from './admin-database';

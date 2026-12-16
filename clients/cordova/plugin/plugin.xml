@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  sync-link for Cordova apps: window.syncLink (SyncClient, CordovaSqliteStore, httpTransport, liveSocket).
+  www/sync-link.js is built: npm run build -w @sync-link/client-cordova (docs/clients.md, "Cordova").
+-->
+<plugin xmlns="http://apache.org/cordova/ns/plugins/1.0" id="sync-link-cordova" version="0.1.0">
+  <name>sync-link</name>
+  <description>Offline-first sync of a local SQLite database with a sync-link server.</description>
+  <keywords>sync,offline,sqlite,sync-link</keywords>
+
+  <engines>
+    <engine name="cordova" version=">=10.0.0" />
+  </engines>
+
+  <!-- The local database. -->
+  <dependency id="cordova-sqlite-storage" version="^7.0.0" />
+
+  <js-module src="www/sync-link.js" name="syncLink">
+    <clobbers target="syncLink" />
+  </js-module>
+</plugin>

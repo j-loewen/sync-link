@@ -36,6 +36,33 @@ describe('health', () => {
     expect((await apps.sync.inject({ method: 'GET', url: '/api/health' })).statusCode).toBe(404);
   });
 
+  it('lets apps in a browser or WebView call the sync API (CORS), not the admin API', async () => {
+    const apps = await makeApps();
+    close = apps.close;
+    const preflight = { method: 'OPTIONS' as const, url: '/sync/v1/login', headers: { origin: 'https://localhost', 'access-control-request-method': 'POST', 'access-control-request-headers': 'content-type' } };
+    const res = await apps.sync.inject(preflight);
+    expect(res.statusCode).toBe(204);
+    expect(res.headers['access-control-allow-origin']).toBe('*');
+    expect(res.headers['access-control-allow-headers']).toBe('Authorization, Content-Type');
+    expect(res.headers['access-control-allow-credentials']).toBeUndefined();
+    const health = await apps.sync.inject({ method: 'GET', url: '/sync/health', headers: { origin: 'app://localhost' } });
+    expect(health.headers['access-control-allow-origin']).toBe('*');
+    // The admin API: same-origin only (its session is a cookie).
+    expect((await apps.admin.inject({ ...preflight, url: '/api/auth/login' })).headers['access-control-allow-origin']).toBeUndefined();
+  });
+
+  it('allows only the listed origins when SYNC_CORS_ORIGINS is set', async () => {
+    const apps = await makeApps({ SYNC_CORS_ORIGINS: 'https://localhost' });
+    close = apps.close;
+    const get = (origin: string) => apps.sync.inject({ method: 'GET', url: '/sync/health', headers: { origin } });
+    const ok = await get('https://localhost');
+    expect(ok.headers['access-control-allow-origin']).toBe('https://localhost');
+    expect(ok.headers.vary).toContain('Origin');
+    expect((await get('https://evil.example')).headers['access-control-allow-origin']).toBeUndefined();
+    const refused = await apps.sync.inject({ method: 'OPTIONS', url: '/sync/v1/login', headers: { origin: 'https://evil.example', 'access-control-request-method': 'POST' } });
+    expect(refused.headers['access-control-allow-origin']).toBeUndefined();
+  });
+
   it('serves the web app with an SPA fallback when a build is present', async () => {
     const web = fs.mkdtempSync(path.join(os.tmpdir(), 'sync-link-web-'));
     fs.writeFileSync(path.join(web, 'index.html'), '<!doctype html><title>x</title>');

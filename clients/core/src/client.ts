@@ -20,6 +20,7 @@ import { HandshakeRequired, LocalWriteError, SyncError } from './errors';
 import { LiveConnection, type LiveOptions, type LiveState, type OpenLiveSocket } from './live';
 import { keyOf, rowId, type ClientStore, type OutboxEntry, type StoreTx } from './store';
 import type { Transport } from './transport';
+import { uuid } from './uuid';
 
 export interface SyncClientOptions {
   store: ClientStore;
@@ -137,7 +138,7 @@ export class SyncClient {
   static async open(options: SyncClientOptions): Promise<SyncClient> {
     const client = new SyncClient(options);
     await client.tx(async (tx) => {
-      if (!(await tx.getMeta<string>(META.deviceId))) await tx.setMeta(META.deviceId, crypto.randomUUID());
+      if (!(await tx.getMeta<string>(META.deviceId))) await tx.setMeta(META.deviceId, uuid());
       client.schemaNow = (await tx.getMeta<DeviceSchema>(META.schema)) ?? { tables: [] };
     });
     return client;
@@ -503,7 +504,7 @@ export class SyncClient {
         if (sending) return { sending, entries: await tx.outbox({ batchId: sending.batchId }) };
         const ref = await tx.getMeta<SchemaRef>(META.ref);
         if (!ref || (await tx.outboxCount()) === 0) return null;
-        const next: Sending = { batchId: crypto.randomUUID(), schema: ref };
+        const next: Sending = { batchId: uuid(), schema: ref };
         if ((await tx.assignBatch(next.batchId, this.batchSize)) === 0) return null;
         await tx.setMeta(META.sending, next);
         return { sending: next, entries: await tx.outbox({ batchId: next.batchId }) };
