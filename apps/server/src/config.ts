@@ -96,13 +96,15 @@ function targetDb(env: NodeJS.ProcessEnv): TargetDbConfig | undefined {
     case 'mssql':
     case 'sqlserver':
       return server(env, 'mssql', type);
+    case 'oracle':
+      return server(env, 'oracle');
     default:
       return { invalid: `DB_TYPE "${type}" is not supported (yet). Supported: ${DB_TYPES.join(', ')}.` };
   }
 }
 
-/** A database server: PostgreSQL, MySQL/MariaDB (DB_TYPE mysql or mariadb: the same adapter) or SQL Server. */
-function server(env: NodeJS.ProcessEnv, type: 'postgres' | 'mysql' | 'mssql', name: string = type): TargetDbConfig {
+/** A database server: PostgreSQL, MySQL/MariaDB (DB_TYPE mysql or mariadb: the same adapter), SQL Server or Oracle. */
+function server(env: NodeJS.ProcessEnv, type: 'postgres' | 'mysql' | 'mssql' | 'oracle', name: string = type): TargetDbConfig {
   const url = env.DB_URL?.trim() || null;
   let host = env.DB_HOST?.trim() ?? '';
   // SQL Server: DB_HOST host\instance names an instance; its port comes from SQL Server Browser unless DB_PORT is set.
@@ -116,10 +118,10 @@ function server(env: NodeJS.ProcessEnv, type: 'postgres' | 'mysql' | 'mssql', na
   }
   if (!url && !host) return { invalid: `DB_TYPE is ${name}, but neither DB_HOST nor DB_URL is set.` };
   const database = env.DB_NAME?.trim() ?? '';
-  if (!url && !database) return { invalid: `DB_TYPE is ${name}, but DB_NAME (the database) is not set.` };
+  if (!url && !database) return { invalid: `DB_TYPE is ${name}, but DB_NAME (${type === 'oracle' ? 'the service name' : 'the database'}) is not set.` };
   let dbPort: number;
   try {
-    dbPort = port(env, 'DB_PORT', type === 'postgres' ? 5432 : type === 'mysql' ? 3306 : 1433);
+    dbPort = port(env, 'DB_PORT', type === 'postgres' ? 5432 : type === 'mysql' ? 3306 : type === 'oracle' ? 1521 : 1433);
   } catch (err) {
     return { invalid: (err as Error).message };
   }
@@ -133,6 +135,12 @@ function server(env: NodeJS.ProcessEnv, type: 'postgres' | 'mysql' | 'mssql', na
   if (type === 'mysql') {
     // Without DB_META_SCHEMA sync-link's tables go into the target database itself.
     return { type, ...common, user: env.DB_USER?.trim() || 'root', metaSchema: env.DB_META_SCHEMA?.trim() || null };
+  }
+  if (type === 'oracle') {
+    // Oracle has no usual user to assume; without DB_META_SCHEMA sync-link's objects go into the user's own schema.
+    const user = env.DB_USER?.trim() ?? '';
+    if (!user && !/^oracle:\/\/[^@/]+@/i.test(url ?? '')) return { invalid: 'DB_TYPE is oracle, but DB_USER is not set.' };
+    return { type, ...common, user, metaSchema: env.DB_META_SCHEMA?.trim() || null };
   }
   return { type, ...common, user: env.DB_USER?.trim() || 'postgres', metaSchema: env.DB_META_SCHEMA?.trim() || 'sync_link' };
 }

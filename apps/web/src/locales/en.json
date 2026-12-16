@@ -109,9 +109,10 @@
       "sqlite": "SQLite",
       "postgres": "PostgreSQL",
       "mysql": "MySQL / MariaDB",
-      "mssql": "SQL Server"
+      "mssql": "SQL Server",
+      "oracle": "Oracle"
     },
-    "notConfiguredHint": "No database is configured. Set DB_TYPE and its connection settings (SQLite: DB_FILE; PostgreSQL, MySQL, MariaDB and SQL Server: DB_HOST, DB_NAME, DB_USER, DB_PASSWORD) in .env and restart the container.",
+    "notConfiguredHint": "No database is configured. Set DB_TYPE and its connection settings (SQLite: DB_FILE; PostgreSQL, MySQL, MariaDB, SQL Server and Oracle: DB_HOST, DB_NAME, DB_USER, DB_PASSWORD) in .env and restart the container.",
     "type": "Type",
     "target": "Database",
     "version": "Version",

@@ -10,9 +10,11 @@ import { FakeDevice } from './fake-device';
 import { client, deviceClient, makeApps } from './helpers';
 import { createTestTarget, TEST_DB, type TestDbType } from '../../../packages/dialects/test/targets';
 
-/** The schema of the sample tables: PostgreSQL has them in public, SQLite has no schemas. */
+/** The schema of the sample tables as the dialect names it: public, dbo; none in SQLite and MySQL, nor in Oracle (the connecting user's own). */
 export const SCHEMA: string | null = TEST_DB === 'postgres' ? 'public' : TEST_DB === 'mssql' ? 'dbo' : null;
 export { TEST_DB, type TestDbType };
+/** A date as the column scheduled_on takes it: Oracle's DATE has a time (sync type datetime). */
+export const day = (date: string) => (TEST_DB === 'oracle' ? `${date}T00:00:00` : date);
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -55,7 +57,7 @@ export const TRACKED = ['regions', 'customers', 'work_orders', 'products'];
 export type World = Awaited<ReturnType<typeof world>>;
 
 /**
- * Server with the sample database (TEST_DB: sqlite, postgres or mysql), tracking, a published profile
+ * Server with the sample database (TEST_DB: sqlite, postgres, mysql, mssql or oracle), tracking, a published profile
  * and the user anna (region 1).
  */
 export async function world({ tables = TABLES, tracked = TRACKED, env = {} as Record<string, string>, live = {} as Partial<LiveOptions>, extraSql = '' } = {}) {

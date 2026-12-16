@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ConflictDto, PushResult, WireRow } from '@sync-link/protocol';
 import { HandshakeRequired } from './fake-device';
-import { col, LINES, PRODUCTS, REGIONS, SCHEMA, table, TRACKED, world } from './sync-world';
+import { col, day, LINES, PRODUCTS, REGIONS, SCHEMA, table, TRACKED, world } from './sync-world';
 
 /** Tables with a policy for every case. */
 const CUSTOMERS = table(
@@ -59,7 +59,7 @@ describe('sending changes: push', () => {
       id: '11111111-2222-4333-8444-555555555555',
       customer_id: customer.id!,
       technician_id: null,
-      scheduled_on: '2026-12-20',
+      scheduled_on: day('2026-12-20'),
       status: 'open',
       note: 'New order',
       updated_at: '2026-12-15T08:00:00',
@@ -107,7 +107,7 @@ describe('sending changes: push', () => {
     d.update('customers', { id: 2 }, { email: 'device-only@example.com' });
     // Changed on the device like on the server: no conflict.
     await w.other.exec(`UPDATE work_orders SET scheduled_on = '2026-12-24' WHERE id = '${OVEN}'`);
-    d.update('work_orders', { id: OVEN }, { scheduled_on: '2026-12-24' });
+    d.update('work_orders', { id: OVEN }, { scheduled_on: day('2026-12-24') });
     await d.sync();
 
     const { results } = lastPush(d);
@@ -201,7 +201,7 @@ describe('sending changes: push', () => {
     const [kept, queued, refused] = lastPush(d).results;
     expect(kept).toMatchObject({ status: 'conflict', conflicts: [{ column: null, winner: 'server' }], row: { id: 2, email: 'changed@example.com' } });
     expect(queued).toMatchObject({ status: 'conflict', conflicts: [{ column: null, winner: 'manual' }], row: { id: OVEN, status: 'started' } });
-    expect(refused).toMatchObject({ status: 'rejected', reason: 'db_error', message: expect.stringMatching(/FOREIGN KEY|REFERENCE constraint/i), row: { id: 1 } });
+    expect(refused).toMatchObject({ status: 'rejected', reason: 'db_error', message: expect.stringMatching(/FOREIGN KEY|REFERENCE constraint|child record found/i), row: { id: 1 } });
     await w.expectInSync(d);
 
     const [open] = await w.conflicts();

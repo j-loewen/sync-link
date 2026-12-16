@@ -8,7 +8,7 @@ The **Database** page of the web UI shows whether the connection works, and ever
 columns, keys and how each column type is synchronized ("sync type"). A table needs a **primary
 key** to be synchronized; tables without one are marked.
 
-Supported so far: **SQLite**, **PostgreSQL**, **MySQL**, **MariaDB** and **SQL Server**. Oracle follows.
+Supported: **SQLite**, **PostgreSQL**, **MySQL**, **MariaDB**, **SQL Server** and **Oracle**.
 
 ## Sync types
 
@@ -466,3 +466,133 @@ SQL Server's own *Change Tracking* and *Change Data Capture* are not used and ne
   **Triggers missing** too.
 - Dates written by `DEFAULT SYSDATETIME()` or `GETDATE()` in rows that devices insert are the
   server's local time, as for every other writer.
+
+## Oracle
+
+Oracle Database 19c or newer (tested with 23ai Free); sign-in with a database user and password.
+sync-link uses the driver's thin mode: no Oracle Client needs to be installed.
+
+```env
+DB_TYPE=oracle
+DB_HOST=db.example.lan
+#DB_PORT=1521
+DB_NAME=ERP              # the service name (not the SID)
+DB_USER=sync_link
+DB_PASSWORD=...
+#DB_SSL=off              # on: TLS (tcps), the server's certificate is verified; no-verify: TLS without checking it
+#DB_META_SCHEMA=         # a schema (user) for sync-link's objects; empty: the user's own schema
+```
+
+or the whole connection as one URL, `DB_URL=oracle://sync_link:...@db.example.lan:1521/ERP`, or as
+an Oracle connect string (`DB_URL=db.example.lan:1521/ERP`, or a `(DESCRIPTION=...)` descriptor),
+with `DB_USER` and `DB_PASSWORD` set as well.
+
+The tables of every schema are shown, except Oracle's own schemas (`SYS`, `SYSTEM`, ...), sync-link's
+objects, temporary, nested and external tables, and the tables behind materialized views. Lists show
+a table without its schema when it belongs to the user sync-link signs in as, otherwise with it
+(`sales.orders`).
+
+**Names.** Oracle stores unquoted names in upper case (`CUSTOMERS`). sync-link shows such names in
+lower case (`customers`), and a profile uses them that way; names created quoted in mixed case
+(`"Order Lines"`) keep their case. Tables or columns created quoted in lower case (`"customers"`) are
+not supported.
+
+### The database user
+
+Give sync-link a user of its own; its own schema holds sync-link's objects. It needs:
+
+- `CREATE SESSION`;
+- `SELECT` on the synchronized tables (and on tables their row filters read); `INSERT`, `UPDATE`,
+  `DELETE` on the tables devices write to;
+- for change tracking: `CREATE TABLE`, `CREATE SEQUENCE` and a quota on its tablespace for its own
+  objects, and `CREATE ANY TRIGGER`, to create its triggers on the applications' tables (Oracle has no
+  narrower privilege for a trigger on another schema's table).
+
+```sql
+CREATE USER sync_link IDENTIFIED BY "..." DEFAULT TABLESPACE users QUOTA 1G ON users;
+GRANT CREATE SESSION, CREATE TABLE, CREATE SEQUENCE, CREATE ANY TRIGGER TO sync_link;
+GRANT SELECT, INSERT, UPDATE, DELETE ON erp.customers TO sync_link;   -- each synchronized table
+```
+
+The triggers belong to sync-link's user and run with its rights: the other applications' users need
+no rights on sync-link's objects. **Do not drop sync-link's user while tracking is installed**
+(`DROP USER ... CASCADE` drops the triggers too, and devices then miss changes): remove the tracking
+first.
+
+When sync-link signs in as the owner of the tables, it needs `CREATE TRIGGER` instead of `CREATE ANY
+TRIGGER`. `DB_META_SCHEMA` puts its objects in another, existing schema (sync-link never creates
+users); that needs the `... ANY ...` privileges to create, change and drop tables, sequences and
+triggers there, so a user of its own is simpler.
+
+| Native type | Sync type |
+|---|---|
+| `NUMBER(p)` with *p* ≤ 9 | `int32` |
+| `NUMBER(p)` with *p* ≤ 18 | `int64` |
+| `NUMBER(p)`, `NUMBER(p,s)`, `NUMBER`, `INTEGER` | `decimal` |
+| `FLOAT`, `BINARY_FLOAT`, `BINARY_DOUBLE` | `float` |
+| `VARCHAR2(n)`, `NVARCHAR2(n)`, `CHAR(n)`, `NCHAR(n)` | `string(n)` |
+| `CLOB`, `NCLOB`, `LONG` | `text` |
+| `DATE`, `TIMESTAMP`, `TIMESTAMP WITH (LOCAL) TIME ZONE` | `datetime` |
+| `RAW(n)`, `BLOB`, `LONG RAW` | `binary` |
+| `BOOLEAN` (23ai) | `bool` |
+| `INTERVAL`, `XMLTYPE`, `JSON`, `ROWID`, object and spatial types, ... | unsupported |
+
+- Identity columns (`GENERATED ... AS IDENTITY`) and columns with a default (`SYS_GUID()`) are
+  assigned by the database; virtual columns are read-only. A boolean flag kept in `NUMBER(1)` is an
+  `int32`: give it the sync type you want in the profile.
+- Oracle stores an **empty string as `NULL`**: a device that writes `''` gets `null` back.
+- A `DATE` has a time of day: it is synchronized as `datetime` (`2026-12-15T00:00:00`). A device's
+  `date` value written into a `DATE` column gets the time 00:00.
+- Decimals are read exactly, as text (`24.90`). `TIMESTAMP WITH (LOCAL) TIME ZONE` values are sent
+  in UTC (`2026-12-15T10:00:00Z`), the other date and time types as stored; date and time values from
+  devices are written in UTC.
+- Defaults such as `LOCALTIMESTAMP` and `CURRENT_DATE` in rows that devices insert use the time zone of
+  sync-link's session, which is the time zone of the sync-link server (UTC in the Docker image; set
+  `TZ` to change it); `SYSDATE` and `SYSTIMESTAMP` use the database server's.
+
+### Change tracking in Oracle
+
+**Change tracking** creates these objects in sync-link's schema; nothing else in the database is
+changed:
+
+| Object | What it is |
+|---|---|
+| `_sl_meta` | Installation id, the version of these objects, how far recorded deletes were pruned |
+| `_sl_state` | The change counter |
+| `_sl_tables` | The tracked tables |
+| `_sl_log_seq`, `_sl_log_<table>` | What the triggers write: one row per changed row, not numbered yet |
+| `_sl_track_<table>` | One row per changed row of the table: its key, the number of its last change, deleted or not, origin, time |
+| trigger `_sl_trg_<table>` on the table | AFTER INSERT, UPDATE, DELETE (a compound trigger) |
+| `_sl_origin` | A global temporary table: the device sync-link's own transaction writes for |
+| `_sl_batches`, `_sl_keys`, `_sl_locks` | Results of the devices' change batches, keys given to rows inserted with temporary keys, and rows sync-link locks to apply one batch at a time |
+
+A table of another schema has its schema in these names (`_sl_track_sales_orders`). Oracle's own
+features (Flashback, GoldenGate, Change Data Capture) are not used and need not be enabled.
+
+- The triggers only append the changed keys to the table's log: they never wait for sync-link, and
+  writers never wait for each other there. sync-link numbers the logged changes in the order they
+  become visible (Oracle shows no running transaction's rows), each time before it reads changes,
+  and moves them into the tracking table. So a device never misses a change of a long transaction
+  that commits after newer ones. Reading never waits for other transactions.
+- **Not seen by the triggers:** `TRUNCATE`, partition operations (`ALTER TABLE ... DROP/TRUNCATE/
+  EXCHANGE PARTITION`), direct-path loads that skip triggers, and changes made while the trigger is
+  disabled. After such a change, **Repair** the table in change tracking: devices load it again.
+- **A trigger that no longer compiles blocks every write to its table** (Oracle refuses writes to a
+  table whose trigger is invalid). Oracle recompiles the trigger by itself after most changes of the
+  table; but before renaming or dropping a **key column** of a tracked table, remove the table from
+  change tracking, and track it again afterwards.
+- DDL in Oracle commits at once: installing, repairing and removing tracking are not one
+  transaction. sync-link does them in an order that leaves no half-installed trigger behind, and an
+  interrupted install is finished by installing again (**Repair**).
+- sync-link's own writes carry the device they came from in a global temporary table of its own
+  transaction (`_sl_origin`, emptied at commit).
+- Rows that sync-link changes for a device are locked (`SELECT ... FOR UPDATE`) from reading them to
+  the end of the batch. A batch waits at most 10 seconds for rows other transactions hold; then the
+  device retries later. A change that the database or an application's trigger refuses
+  (`RAISE_APPLICATION_ERROR`) is undone alone (a savepoint), and the device gets it back as refused.
+- Row filters and queries of the admin (previews, the user source) run in a transaction that is always rolled back,
+  and may run 30 seconds at most. A row filter is one expression: it may not contain `;`, bind
+  variables (`:x`) or unbalanced parentheses; its variables are bound as parameters.
+- A migration that drops and recreates a table drops its trigger: change tracking shows **Triggers
+  missing**; **Repair** it. A disabled trigger (`ALTER TRIGGER ... DISABLE`) is shown as **Triggers
+  missing** too.

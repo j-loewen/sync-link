@@ -3,10 +3,11 @@
  * to it "as another application". The dialect tests and the server tests use it.
  *
  * TEST_DB selects the database the tests run against: sqlite (default), postgres, mysql (MySQL
- * or MariaDB: the server decides) or mssql. The database server comes from TEST_DB_HOST,
- * TEST_DB_PORT (5432, 3306, 1433), TEST_DB_USER (postgres, root, sa) and TEST_DB_PASSWORD
- * (sync-link-dev, for SQL Server Sync-link-dev1, as in docker-compose.dev-dbs.yml); each test
- * creates its own database there and drops it afterwards.
+ * or MariaDB: the server decides), mssql or oracle. The database server comes from TEST_DB_HOST,
+ * TEST_DB_PORT (5432, 3306, 1433, 1521), TEST_DB_USER (postgres, root, sa, system) and
+ * TEST_DB_PASSWORD (sync-link-dev, for SQL Server Sync-link-dev1, for Oracle sync_link_dev, as in
+ * docker-compose.dev-dbs.yml); each test creates its own database there (Oracle: its own schema,
+ * a user, in the service TEST_DB_NAME, default FREEPDB1) and drops it afterwards.
  * A database type's own dialect tests run when TEST_DB is that type.
  */
 import fs from 'node:fs';
@@ -15,10 +16,11 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import mssql from 'mssql';
 import mysql from 'mysql2/promise';
+import oracledb from 'oracledb';
 import pg from 'pg';
 import type { DialectSettings } from '../src';
 
-export type TestDbType = 'sqlite' | 'postgres' | 'mysql' | 'mssql';
+export type TestDbType = 'sqlite' | 'postgres' | 'mysql' | 'mssql' | 'oracle';
 
 const SAMPLES = path.resolve(__dirname, '../../../samples');
 export const SAMPLE_SQL: Record<TestDbType, string> = {
@@ -26,12 +28,13 @@ export const SAMPLE_SQL: Record<TestDbType, string> = {
   postgres: fs.readFileSync(path.join(SAMPLES, 'sample.postgres.sql'), 'utf8'),
   mysql: fs.readFileSync(path.join(SAMPLES, 'sample.mysql.sql'), 'utf8'),
   mssql: fs.readFileSync(path.join(SAMPLES, 'sample.mssql.sql'), 'utf8'),
+  oracle: fs.readFileSync(path.join(SAMPLES, 'sample.oracle.sql'), 'utf8'),
 };
 
 export const TEST_DB: TestDbType = (() => {
   const type = (process.env.TEST_DB ?? 'sqlite').trim().toLowerCase();
-  if (type === 'sqlite' || type === 'postgres' || type === 'mysql' || type === 'mssql') return type;
-  throw new Error(`TEST_DB must be sqlite, postgres, mysql or mssql, got "${type}"`);
+  if (type === 'sqlite' || type === 'postgres' || type === 'mysql' || type === 'mssql' || type === 'oracle') return type;
+  throw new Error(`TEST_DB must be sqlite, postgres, mysql, mssql or oracle, got "${type}"`);
 })();
 
 export interface TestServer {
@@ -45,10 +48,11 @@ const DEFAULTS = {
   postgres: { port: 5432, user: 'postgres', password: 'sync-link-dev' },
   mysql: { port: 3306, user: 'root', password: 'sync-link-dev' },
   mssql: { port: 1433, user: 'sa', password: 'Sync-link-dev1' },
+  oracle: { port: 1521, user: 'system', password: 'sync_link_dev' },
 };
 
 /** The database server for tests of a type; null unless TEST_DB is that type. */
-function testServer(type: 'postgres' | 'mysql' | 'mssql'): TestServer | null {
+function testServer(type: 'postgres' | 'mysql' | 'mssql' | 'oracle'): TestServer | null {
   if (TEST_DB !== type) return null;
   const host = process.env.TEST_DB_HOST?.trim();
   if (!host) throw new Error(`TEST_DB is ${type}: set TEST_DB_HOST (and TEST_DB_PORT, TEST_DB_USER, TEST_DB_PASSWORD if not the defaults)`);
@@ -66,6 +70,8 @@ export const pgServer = () => testServer('postgres');
 export const mysqlServer = () => testServer('mysql');
 /** The SQL Server for tests; null unless TEST_DB is mssql. */
 export const mssqlServer = () => testServer('mssql');
+/** The Oracle server for tests (SYSTEM signs in to create a schema per test); null unless TEST_DB is oracle. */
+export const oracleServer = () => testServer('oracle');
 
 /** sync-link's schema in test databases. */
 export const PG_META_SCHEMA = 'sync_link';
@@ -110,6 +116,7 @@ export async function createTestTarget({ type = TEST_DB, extraSql = '' }: { type
   if (type === 'postgres') return createPostgres(extraSql);
   if (type === 'mysql') return createMysql(extraSql);
   if (type === 'mssql') return createMssql(extraSql);
+  if (type === 'oracle') return createOracle(extraSql);
   return createSqlite(extraSql);
 }
 
@@ -679,6 +686,316 @@ async function createMssql(extraSql: string): Promise<TestTarget> {
     close: async () => {
       for (const s of opened) await s.close();
       await dropMssqlDatabase(server, database);
+    },
+  };
+}
+
+/** The Oracle service of the test server (FREEPDB1 in docker-compose.dev-dbs.yml); TEST_DB_NAME sets another. */
+export const ORACLE_SERVICE = process.env.TEST_DB_NAME?.trim() || 'FREEPDB1';
+/** The password of the test schemas (users) the tests create. */
+export const ORACLE_TEST_PASSWORD = 'sync_link_dev';
+
+const oracleConnect = (server: TestServer, user = server.user, password = server.password) =>
+  oracledb.getConnection({ user, password, connectString: `${server.host}:${server.port}/${ORACLE_SERVICE}` });
+
+/** Columns of sync-link's own tables the tests name: stored in lower case (no sample table has them). */
+const SYNC_LINK_COLUMNS = new Set(['key', 'value', 'version', 'origin']);
+
+/**
+ * The tests' SQL for Oracle: `?` placeholders as :1, :2, ...; names quoted in lower case ("id",
+ * as PostgreSQL and SQLite take them) in upper case, as Oracle stores unquoted names, except
+ * sync-link's own ("_sl_version", "value").
+ */
+export function oracleText(text: string): string {
+  let n = 0;
+  let out = '';
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (ch === "'") {
+      const end = text.indexOf("'", i + 1);
+      const stop = end < 0 ? text.length : end + 1;
+      out += text.slice(i, stop);
+      i = stop - 1;
+    } else if (ch === '"') {
+      const end = text.indexOf('"', i + 1);
+      const name = text.slice(i + 1, end < 0 ? text.length : end);
+      out += `"${/^[a-z][a-z0-9_$#]*$/.test(name) && !SYNC_LINK_COLUMNS.has(name) ? name.toUpperCase() : name}"`;
+      i = end < 0 ? text.length : end;
+    } else if (ch === '?') {
+      out += `:${++n}`;
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+/**
+ * Splits a script into statements: SQL ends at ";", PL/SQL (BEGIN, DECLARE, CREATE TRIGGER, ...)
+ * at a line with only "/", as in SQL*Plus. Comments before a statement are left out.
+ */
+export function oracleStatements(script: string): string[] {
+  const out: string[] = [];
+  let current = '';
+  let block = false;
+  let i = 0;
+  const push = () => {
+    const s = current.trim();
+    if (s !== '') out.push(s);
+    current = '';
+    block = false;
+  };
+  while (i < script.length) {
+    const ch = script[i]!;
+    if (current.trim() === '') {
+      // Skip comments and blank space before a statement; see whether it is PL/SQL.
+      if (/\s/.test(ch)) {
+        i++;
+        continue;
+      }
+      if (script.startsWith('--', i)) {
+        while (i < script.length && script[i] !== '\n') i++;
+        continue;
+      }
+      if (script.startsWith('/*', i)) {
+        const end = script.indexOf('*/', i + 2);
+        i = end < 0 ? script.length : end + 2;
+        continue;
+      }
+      if (ch === '/' && /^\/[ \t]*(\r?\n|$)/.test(script.slice(i))) {
+        i++;
+        continue;
+      }
+      block = /^(BEGIN|DECLARE|CREATE\s+(OR\s+REPLACE\s+)?(TRIGGER|PROCEDURE|FUNCTION|PACKAGE|TYPE))\b/i.test(script.slice(i, i + 60));
+    }
+    if (ch === "'" || ch === '"') {
+      const end = script.indexOf(ch, i + 1);
+      const stop = end < 0 ? script.length : end + 1;
+      current += script.slice(i, stop);
+      i = stop;
+      continue;
+    }
+    if (script.startsWith('--', i)) {
+      const end = script.indexOf('\n', i);
+      const stop = end < 0 ? script.length : end;
+      current += script.slice(i, stop);
+      i = stop;
+      continue;
+    }
+    if (block && ch === '\n' && /^[ \t]*\/[ \t]*(\r?\n|$)/.test(script.slice(i + 1))) {
+      push();
+      i = script.indexOf('/', i + 1) + 1;
+      continue;
+    }
+    if (!block && ch === ';') {
+      push();
+      i++;
+      continue;
+    }
+    current += ch;
+    i++;
+  }
+  push();
+  return out;
+}
+
+/** "YYYY-MM-DD HH:MM:SS" of a Date the driver made from a DATE or TIMESTAMP (in the process's time zone). */
+const localText = (d: Date, separator = ' ') =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}${separator}` +
+  `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
+const lowerName = (name: string) => (/^[A-Z][A-Z0-9_$#]*$/.test(name) ? name.toLowerCase() : name);
+
+export async function oracleSql(server: TestServer, user: string, password: string): Promise<TestSql> {
+  const db = await oracleConnect(server, user, password);
+  await db.execute(
+    "ALTER SESSION SET NLS_NUMERIC_CHARACTERS = '.,' NLS_DATE_FORMAT = 'YYYY-MM-DD HH24:MI:SS' NLS_TIMESTAMP_FORMAT = 'YYYY-MM-DD HH24:MI:SS.FF' NLS_SORT = BINARY NLS_COMP = BINARY",
+  );
+  let inTransaction = false;
+  /** Tables with an identity column: an INSERT that names it moves the identity past the ids inserted (as the tests insert ids). */
+  let identities: Map<string, string> | null = null;
+  const pending = new Set<string>();
+  const bind = (params: unknown[]) =>
+    params.map((v) => (typeof v === 'boolean' ? (v ? 1 : 0) : typeof v === 'bigint' ? v.toString() : v instanceof Uint8Array && !Buffer.isBuffer(v) ? Buffer.from(v) : v));
+  const moveIdentities = async () => {
+    for (const table of pending) {
+      await db.execute(`ALTER TABLE "${table}" MODIFY "${identities?.get(table)}" GENERATED BY DEFAULT AS IDENTITY (START WITH LIMIT VALUE)`);
+    }
+    pending.clear();
+  };
+  const noteIdentity = async (text: string) => {
+    const insert = /^\s*INSERT\s+INTO\s+"?(\w+)"?\s*\(([^)]*)\)/i.exec(text);
+    if (!insert) return;
+    identities ??= new Map((await db.execute<[string, string]>('SELECT table_name, column_name FROM user_tab_identity_cols')).rows!.map(([t, c]) => [t, c]));
+    const table = insert[1]!.toUpperCase();
+    const column = identities.get(table);
+    if (column && insert[2]!.split(',').some((c) => c.trim().replace(/"/g, '').toUpperCase() === column)) pending.add(table);
+  };
+  const execute = async (text: string, params: unknown[], handler?: (m: oracledb.Metadata<unknown>) => oracledb.FetchTypeResponse | undefined) => {
+    // SQL ends without ";"; PL/SQL keeps the one after its END.
+    const plsql = /^\s*(BEGIN|DECLARE|CREATE\s+(OR\s+REPLACE\s+)?(TRIGGER|PROCEDURE|FUNCTION|PACKAGE|TYPE))\b/i.test(text);
+    const statement = oracleText(plsql ? text.trim() : text.trim().replace(/;\s*$/, ''));
+    await noteIdentity(statement);
+    const result = await db.execute<unknown[]>(statement, bind(params), { outFormat: oracledb.OUT_FORMAT_ARRAY, autoCommit: !inTransaction, fetchTypeHandler: handler });
+    if (!inTransaction) await moveIdentities();
+    return result;
+  };
+  /** LOBs as text and bytes. */
+  const lobs = (m: oracledb.Metadata<unknown>): oracledb.FetchTypeResponse | undefined => {
+    if (m.dbType === oracledb.DB_TYPE_CLOB || m.dbType === oracledb.DB_TYPE_NCLOB) return { type: oracledb.STRING };
+    if (m.dbType === oracledb.DB_TYPE_BLOB) return { type: oracledb.BUFFER };
+    return undefined;
+  };
+  /** Friendly rows: lower-case names, numbers as numbers, dates as text ('2026-12-15 08:00:00'). */
+  const friendly = (result: oracledb.Result<unknown[]>) =>
+    (result.rows ?? []).map((row) =>
+      Object.fromEntries(
+        (result.metaData ?? []).map((m, i) => {
+          const v = row[i];
+          if (!(v instanceof Date)) return [lowerName(m.name), v];
+          if (m.dbType === oracledb.DB_TYPE_TIMESTAMP_TZ || m.dbType === oracledb.DB_TYPE_TIMESTAMP_LTZ) return [lowerName(m.name), v.toISOString().replace('T', ' ').replace(/\.000Z$|Z$/, '')];
+          return [lowerName(m.name), localText(v) + (v.getMilliseconds() ? `.${String(v.getMilliseconds()).padStart(3, '0')}` : '')];
+        }),
+      ),
+    );
+  /**
+   * Raw rows as sync-link reads them: NUMBER up to 9 digits as numbers, up to 18 as bigint, with a
+   * scale as text with every decimal; DATE and TIMESTAMP as ISO text (fractions to the column's
+   * digits), with a time zone in UTC with Z.
+   */
+  const rawHandler = (m: oracledb.Metadata<unknown>): oracledb.FetchTypeResponse | undefined => {
+    if (m.dbType === oracledb.DB_TYPE_NUMBER) {
+      const p = m.precision ?? 0;
+      const s = m.scale ?? 0;
+      if (s === 0 && p > 0 && p <= 9) return undefined;
+      if (s === 0 && p > 9 && p <= 18) return { type: oracledb.STRING, converter: (v: unknown) => (v === null ? null : BigInt(v as string)) };
+      if (s > 0 && s !== -127) return { type: oracledb.STRING, converter: (v: unknown) => (v === null ? null : Number(v).toFixed(s)) };
+      return { type: oracledb.STRING, converter: (v: unknown) => (typeof v === 'string' ? v.replace(/^(-?)\./, '$10.') : v) };
+    }
+    return lobs(m);
+  };
+  const rawRows = (result: oracledb.Result<unknown[]>) =>
+    (result.rows ?? []).map((row) =>
+      row.map((v, i) => {
+        if (!(v instanceof Date)) return v;
+        const m = result.metaData?.[i];
+        const digits = m?.dbType === oracledb.DB_TYPE_DATE ? 0 : (m?.precision ?? 0);
+        const fraction = digits > 0 ? `.${String(v.getMilliseconds()).padStart(3, '0').padEnd(digits, '0').slice(0, digits)}` : '';
+        if (m?.dbType === oracledb.DB_TYPE_TIMESTAMP_TZ || m?.dbType === oracledb.DB_TYPE_TIMESTAMP_LTZ) return `${v.toISOString().slice(0, 19)}${fraction}Z`;
+        return `${localText(v, 'T')}${fraction}`;
+      }),
+    );
+  let open = true;
+  return {
+    type: 'oracle',
+    exec: async (text) => {
+      // Its DDL may add tables: the identity columns are looked up again (also after it).
+      identities = null;
+      try {
+        for (const statement of oracleStatements(text)) await execute(statement, []);
+      } finally {
+        identities = null;
+      }
+    },
+    run: async (text, ...params) => (await execute(text, params)).rowsAffected ?? 0,
+    all: async <T>(text: string, ...params: unknown[]) => friendly(await execute(text, params, lobs)) as T[],
+    get: async <T>(text: string, ...params: unknown[]) => friendly(await execute(text, params, lobs))[0] as T | undefined,
+    column: async <T>(text: string, ...params: unknown[]) => friendly(await execute(text, params, lobs)).map((r) => Object.values(r)[0]) as T[],
+    raw: async (text, ...params) => rawRows(await execute(text, params, rawHandler)),
+    withOrigin: async (origin, work) => {
+      inTransaction = true;
+      try {
+        await db.execute('INSERT INTO "_sl_origin" ("origin") VALUES (:1)', [origin]);
+        await work();
+        await db.commit();
+      } catch (err) {
+        await db.rollback().catch(() => undefined);
+        throw err;
+      } finally {
+        inTransaction = false;
+        await moveIdentities();
+      }
+    },
+    meta: (name) => `"${name}"`,
+    close: async () => {
+      if (open) await db.close().catch(() => undefined);
+      open = false;
+    },
+  };
+}
+
+/** Drops a test schema (user), ending its sessions (a dialect's pool) first. */
+export async function dropOracleUser(server: TestServer, user: string) {
+  const admin = await oracleConnect(server);
+  try {
+    for (let attempt = 0; ; attempt++) {
+      const sessions = (await admin.execute<[number, number]>('SELECT sid, serial# FROM v$session WHERE username = :1', [user])).rows ?? [];
+      for (const [sid, serial] of sessions) await admin.execute(`ALTER SYSTEM KILL SESSION '${sid},${serial}' IMMEDIATE`).catch(() => undefined);
+      try {
+        await admin.execute(`DROP USER "${user}" CASCADE`);
+        return;
+      } catch (err) {
+        // ORA-01940: still connected; ORA-01918: gone already.
+        if ((err as { errorNum?: number }).errorNum === 1918) return;
+        if ((err as { errorNum?: number }).errorNum !== 1940 || attempt >= 20) throw err;
+        await new Promise((r) => setTimeout(r, 250));
+      }
+    }
+  } finally {
+    await admin.close();
+  }
+}
+
+/** Creates a test schema (user) with the privileges sync-link's docs list for its own schema. */
+export async function createOracleUser(server: TestServer, user: string, grants = 'CREATE SESSION, CREATE TABLE, CREATE SEQUENCE, CREATE TRIGGER, CREATE VIEW, CREATE PROCEDURE') {
+  const admin = await oracleConnect(server);
+  try {
+    await admin.execute(`CREATE USER "${user}" IDENTIFIED BY "${ORACLE_TEST_PASSWORD}" DEFAULT TABLESPACE USERS QUOTA UNLIMITED ON USERS`);
+    await admin.execute(`GRANT ${grants} TO "${user}"`);
+  } finally {
+    await admin.close();
+  }
+}
+
+async function createOracle(extraSql: string): Promise<TestTarget> {
+  const server = oracleServer();
+  if (!server) throw new Error('No Oracle server for tests: set TEST_DB=oracle and TEST_DB_HOST');
+  const user = `SL_TEST_${process.pid}_${Date.now().toString(36)}_${++databases}`.toUpperCase();
+  await createOracleUser(server, user);
+  const opened: TestSql[] = [];
+  const connect = async () => {
+    const s = await oracleSql(server, user, ORACLE_TEST_PASSWORD);
+    opened.push(s);
+    return s;
+  };
+  const sql = await connect();
+  await sql.exec(SAMPLE_SQL.oracle + extraSql);
+  const settings: DialectSettings = {
+    type: 'oracle',
+    url: null,
+    host: server.host,
+    port: server.port,
+    database: ORACLE_SERVICE,
+    user,
+    password: ORACLE_TEST_PASSWORD,
+    ssl: 'off',
+    metaSchema: null,
+  };
+  return {
+    type: 'oracle',
+    settings,
+    env: {
+      DB_TYPE: 'oracle',
+      DB_HOST: server.host,
+      DB_PORT: String(server.port),
+      DB_NAME: ORACLE_SERVICE,
+      DB_USER: user,
+      DB_PASSWORD: ORACLE_TEST_PASSWORD,
+    },
+    sql,
+    connect,
+    close: async () => {
+      for (const s of opened) await s.close();
+      await dropOracleUser(server, user);
     },
   };
 }

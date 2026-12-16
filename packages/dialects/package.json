@@ -17,11 +17,13 @@
     "better-sqlite3": "npm:better-sqlite3-multiple-ciphers@^13.2.0",
     "mssql": "^12.8.5",
     "mysql2": "^3.27.0",
+    "oracledb": "^26.1.0",
     "pg": "^8.23.1"
   },
   "devDependencies": {
     "@types/mssql": "^12.3.2",
     "@types/node": "^26.6.6",
+    "@types/oracledb": "^26.1.0",
     "@types/pg": "^8.23.1",
     "typescript": "^7.0.2",
     "vitest": "^5.1.0"

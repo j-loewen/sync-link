@@ -120,6 +120,8 @@ export class SyncClient {
   private readonly listeners = new Set<(e: ClientEvent) => void>();
   /** From the handshake of the current run. */
   private runToken = '';
+  /** The device token the current run signs its requests with. */
+  private deviceTokenOfRun: string | null = null;
   private live: LiveConnection | null = null;
   private liveSetup: { open: OpenLiveSocket; options: LiveOptions } | null = null;
 
@@ -411,6 +413,7 @@ export class SyncClient {
   }
 
   private async syncRun(): Promise<SyncReport> {
+    this.deviceTokenOfRun = null;
     this.emit({ type: 'syncing' });
     try {
       const report = await this.syncAttempts();
@@ -419,10 +422,18 @@ export class SyncClient {
       return report;
     } catch (err) {
       const error = err instanceof SyncError ? err : new SyncError('client_error', err instanceof Error ? err.message : String(err));
-      if (error.signedOut) await this.tx((tx) => tx.setMeta(META.deviceToken, null));
+      // Signed out: forget the token the run used, not one of a sign-in while the run went on.
+      if (error.signedOut) await this.forgetToken(this.deviceTokenOfRun);
       this.emit({ type: 'error', error });
       throw error;
     }
+  }
+
+  /** Forgets the device token if it is still `token` (a sign-in meanwhile keeps its own). */
+  private forgetToken(token: string | null) {
+    return this.tx(async (tx) => {
+      if (token !== null && (await tx.getMeta<string>(META.deviceToken)) === token) await tx.setMeta(META.deviceToken, null);
+    });
   }
 
   private async syncAttempts(): Promise<SyncReport> {
@@ -431,6 +442,7 @@ export class SyncClient {
     for (let attempt = 0; attempt < 5; attempt++) {
       try {
         const token = await this.tx((tx) => tx.getMeta<string>(META.deviceToken));
+        this.deviceTokenOfRun = token;
         if (!token) throw new SyncError('not_signed_in', 'Sign in first');
         const h = await this.requestHandshake(token);
         this.runToken = h.token;

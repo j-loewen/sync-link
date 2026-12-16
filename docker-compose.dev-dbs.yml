@@ -4,6 +4,7 @@
 #   docker compose -f docker-compose.dev-dbs.yml --profile mysql up -d     (MySQL, port 3306)
 #   docker compose -f docker-compose.dev-dbs.yml --profile mariadb up -d   (MariaDB, port 3307)
 #   docker compose -f docker-compose.dev-dbs.yml --profile mssql up -d     (SQL Server, port 1433)
+#   docker compose -f docker-compose.dev-dbs.yml --profile oracle up -d    (Oracle, port 1521)
 #
 # then, on the development machine (see docs/development.md):
 #
@@ -11,6 +12,7 @@
 #   TEST_DB=mysql TEST_DB_HOST=<docker host> npm test                      (MySQL)
 #   TEST_DB=mysql TEST_DB_HOST=<docker host> TEST_DB_PORT=3307 npm test    (MariaDB)
 #   TEST_DB=mssql TEST_DB_HOST=<docker host> npm test                      (SQL Server)
+#   TEST_DB=oracle TEST_DB_HOST=<docker host> npm test                     (Oracle)
 #
 # Development databases only: the passwords below are not secrets. Don't expose these ports to
 # the internet.
@@ -101,8 +103,47 @@ services:
         q -Q "DROP DATABASE IF EXISTS sample; CREATE DATABASE sample" && q -d sample -i /sample.sql && echo "sample database created" && exit 0
         q -Q "DROP DATABASE IF EXISTS sample"; echo "loading the sample database failed"; exit 1
 
+  oracle:
+    profiles: [oracle]
+    # Oracle Database 23ai Free; "faststart" ships the database ready made (starts in seconds).
+    image: gvenzl/oracle-free:23-slim-faststart
+    container_name: sync-link-dev-oracle
+    restart: unless-stopped
+    environment:
+      # SYS and SYSTEM (the tests sign in as SYSTEM and create a schema per test).
+      ORACLE_PASSWORD: sync_link_dev
+      # The schema SAMPLE in the database (service) FREEPDB1; oracle-sample fills it.
+      APP_USER: sample
+      APP_USER_PASSWORD: sync_link_dev
+    ports:
+      - "${ORACLE_HOST_PORT:-1521}:1521"
+    volumes:
+      - oracle-data:/opt/oracle/oradata
+
+  # Fills the schema SAMPLE from samples/sample.oracle.sql once the database answers, unless it is
+  # filled already (a half-filled schema is emptied first), then exits.
+  oracle-sample:
+    profiles: [oracle]
+    image: gvenzl/oracle-free:23-slim-faststart
+    depends_on: [oracle]
+    restart: "no"
+    volumes:
+      - ./samples/sample.oracle.sql:/sample.sql:ro
+      - ./samples/oracle-empty-schema.sql:/empty.sql:ro
+    entrypoint:
+      - /bin/bash
+      - -c
+      - |
+        q() { sqlplus -s -L sample/sync_link_dev@//oracle:1521/FREEPDB1 "$$@"; }
+        for i in $$(seq 1 150); do echo "SELECT 1 FROM dual;" | q > /dev/null 2>&1 && break; sleep 2; done
+        loaded=$$(printf "SET HEADING OFF FEEDBACK OFF\nSELECT COUNT(*) FROM user_tables WHERE table_name = 'AUDIT_LOG';\n" | q | tr -d '[:space:]')
+        if [ "$$loaded" = "1" ]; then echo "sample schema exists"; exit 0; fi
+        printf "WHENEVER SQLERROR EXIT FAILURE\n@/empty.sql\n@/sample.sql\nEXIT\n" | q && echo "sample schema created" && exit 0
+        echo "loading the sample schema failed"; exit 1
+
 volumes:
   postgres-data:
   mysql-data:
   mariadb-data:
   mssql-data:
+  oracle-data:

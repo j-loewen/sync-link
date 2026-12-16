@@ -78,7 +78,8 @@ describe('change tracking', () => {
     expect(after.version).toBe(3);
     expect(after.tables.find((t) => t.name === 'regions')?.lastChangeAt).not.toBeNull();
 
-    await app.exec(TEST_DB === 'postgres' ? 'DROP TRIGGER _sl_changes ON customers' : TEST_DB === 'mssql' ? 'DROP TRIGGER dbo._sl_trg_customers' : 'DROP TRIGGER _sl_ins_customers');
+    const trigger = { postgres: 'DROP TRIGGER _sl_changes ON customers', mssql: 'DROP TRIGGER dbo._sl_trg_customers', oracle: 'DROP TRIGGER "_sl_trg_customers"' }[TEST_DB as string];
+    await app.exec(trigger ?? 'DROP TRIGGER _sl_ins_customers');
     expect(state((await browser.get('/api/tracking')).json(), 'customers')).toBe('triggers_missing');
     const repaired = (await browser.post('/api/tracking/install', { tables: [ref('customers')] })).json() as TrackingOverview;
     expect(repaired.tables.find((t) => t.name === 'customers')).toMatchObject({ state: 'ok', sinceVersion: 4 });
@@ -119,7 +120,9 @@ describe('change tracking', () => {
           ? `SELECT (SELECT count(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE '!_sl!_%' ESCAPE '!') + (SELECT count(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = DATABASE())`
           : TEST_DB === 'mssql'
             ? `SELECT (SELECT count(*) FROM sys.schemas WHERE name = 'sync_link') + (SELECT count(*) FROM sys.triggers WHERE name LIKE '[_]sl[_]%') + (SELECT count(*) FROM sys.objects WHERE name LIKE '[_]sl[_]%')`
-            : `SELECT count(*) FROM sqlite_master WHERE name LIKE '\\_sl\\_%' ESCAPE '\\'`;
+            : TEST_DB === 'oracle'
+              ? `SELECT count(*) FROM user_objects WHERE object_name LIKE '\\_sl\\_%' ESCAPE '\\'`
+              : `SELECT count(*) FROM sqlite_master WHERE name LIKE '\\_sl\\_%' ESCAPE '\\'`;
     expect(await other().column(left)).toEqual([0]);
   });
 

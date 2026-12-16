@@ -24,7 +24,7 @@ describe('config', () => {
   it('reads the target database settings, and keeps their mistakes as a readable error', () => {
     expect(loadConfig({}).targetDb).toBeUndefined();
     expect(loadConfig({ DB_TYPE: 'sqlite' }).targetDb).toEqual({ invalid: expect.stringMatching(/DB_FILE/) });
-    expect(loadConfig({ DB_TYPE: 'oracle' }).targetDb).toEqual({ invalid: expect.stringMatching(/sqlite, postgres, mysql, mssql/) });
+    expect(loadConfig({ DB_TYPE: 'db2' }).targetDb).toEqual({ invalid: expect.stringMatching(/sqlite, postgres, mysql, mssql, oracle/) });
     expect(loadConfig({ DB_TYPE: 'PostgreSQL', DB_HOST: 'db', DB_NAME: 'erp', DB_USER: 'sync', DB_PASSWORD: 'secret' }).targetDb).toEqual({
       type: 'postgres',
       url: null,
@@ -73,6 +73,21 @@ describe('config', () => {
     expect(loadConfig({ DB_TYPE: 'mssql', DB_HOST: 'db' }).targetDb).toEqual({ invalid: 'DB_TYPE is mssql, but DB_NAME (the database) is not set.' });
   });
 
+
+  it('reads Oracle settings: DB_NAME is the service, DB_USER is needed, sync-link objects go into its schema unless DB_META_SCHEMA is set', () => {
+    const oracle = { type: 'oracle', url: null, host: 'db', port: 1521, database: 'FREEPDB1', user: 'erp', password: '', ssl: 'off', metaSchema: null };
+    expect(loadConfig({ DB_TYPE: 'oracle', DB_HOST: 'db', DB_NAME: 'FREEPDB1', DB_USER: 'erp' }).targetDb).toEqual(oracle);
+    expect(loadConfig({ DB_TYPE: 'oracle', DB_HOST: 'db', DB_NAME: 'FREEPDB1', DB_USER: 'erp', DB_META_SCHEMA: 'sync_link', DB_SSL: 'on', DB_PORT: '2484' }).targetDb).toEqual({
+      ...oracle,
+      port: 2484,
+      ssl: 'on',
+      metaSchema: 'sync_link',
+    });
+    expect(loadConfig({ DB_TYPE: 'oracle', DB_HOST: 'db' }).targetDb).toEqual({ invalid: 'DB_TYPE is oracle, but DB_NAME (the service name) is not set.' });
+    expect(loadConfig({ DB_TYPE: 'oracle', DB_HOST: 'db', DB_NAME: 'FREEPDB1' }).targetDb).toEqual({ invalid: 'DB_TYPE is oracle, but DB_USER is not set.' });
+    expect(loadConfig({ DB_TYPE: 'oracle', DB_URL: 'oracle://erp:x@db:1521/FREEPDB1' }).targetDb).toMatchObject({ url: 'oracle://erp:x@db:1521/FREEPDB1', user: '' });
+    expect(loadConfig({ DB_TYPE: 'oracle', DB_URL: 'tcps://db:2484/FREEPDB1', DB_USER: 'erp' }).targetDb).toMatchObject({ url: 'tcps://db:2484/FREEPDB1', user: 'erp' });
+  });
   it('refuses a port that is not a number', () => {
     expect(() => loadConfig({ SYNC_PORT: 'abc' })).toThrow(/SYNC_PORT/);
   });

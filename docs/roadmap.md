@@ -172,7 +172,14 @@ last_seen, blocked) · profiles (draft JSON) · profile_versions (immutable publ
     reading; reads in a snapshot where the database allows it. Values read exactly as text (decimal, dates);
     filters checked to stay one expression; an application trigger that ends the transaction makes the batch
     run again without that change. TRUNCATE and bulk loads run no triggers (documented: repair reloads).
-14. **Oracle dialect.**
+14. ✅ **Oracle dialect.** `DB_TYPE=oracle` (19c+; driver `oracledb` in thin mode, pure JS); the full test suite
+    runs against Oracle 23ai Free in `docker-compose.dev-dbs.yml` (`TEST_DB=oracle`). Tables of every schema
+    but Oracle's own; upper-case names shown in lower case; sync-link's objects in its user's schema (or an
+    existing `DB_META_SCHEMA`). A compound trigger per table (owned by sync-link's user, definer rights)
+    appends keys to a per-table log; sync-link numbers committed log rows before reading (MVCC: readers
+    never wait). Origin in a global temporary table of sync-link's transaction; refused changes are undone
+    by savepoints; values read exactly as text; setup serialized by a lock row (DDL commits at once).
+    TRUNCATE and partition operations run no triggers (documented: repair reloads).
 15. **First client (for testing on Windows)**, done right after 10, in two steps:
    - 15a ✅ `@sync-link/client-core` (`clients/core`: storage-agnostic `SyncClient` with outbox, cursor,
      schema operations, read-only column guard, temporary keys; `MemoryStore`) and

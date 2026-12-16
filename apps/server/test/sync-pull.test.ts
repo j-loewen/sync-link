@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DeviceDto, HandshakeResult, ProfileDto } from '@sync-link/protocol';
 import { HandshakeRequired } from './fake-device';
-import { col, CUSTOMERS, LINES, PRODUCTS, REGIONS, SCHEMA, table, TEST_DB, TRACKED, WORK_ORDERS, world } from './sync-world';
+import { col, CUSTOMERS, day, LINES, PRODUCTS, REGIONS, SCHEMA, table, TEST_DB, TRACKED, WORK_ORDERS, world } from './sync-world';
 
 const names = (h: HandshakeResult) => [...h.resnapshot].sort();
 /** Decimals are sent as the database writes them: PostgreSQL keeps the column's scale. */
@@ -31,7 +31,8 @@ describe('getting data: handshake, snapshot, pull', () => {
         id: '6f1c2a7e-3b0d-4c47-9a51-0d6f7b2e9c11',
         customer_id: 1,
         technician_id: 1,
-        scheduled_on: '2026-12-16',
+        // Oracle's DATE has a time of day: a datetime.
+        scheduled_on: day('2026-12-16'),
         status: 'open',
         note: 'Oven ventilation',
         updated_at: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/),
@@ -74,8 +75,8 @@ describe('getting data: handshake, snapshot, pull', () => {
       [10, 'New North'],
       [12, 'Moves north'],
     ]);
-    // A guid column sends guids in lower case; MySQL has no guid type (the sample's CHAR(36) is text, sent as stored).
-    expect(rows.work_orders?.map((o) => o.id)).toEqual([TEST_DB === 'mysql' ? 'B3D9A4C2-0000-4000-8000-00000000000A' : 'b3d9a4c2-0000-4000-8000-00000000000a']);
+    // A guid column sends guids in lower case; MySQL and Oracle have no guid type (the samples' CHAR(36) and VARCHAR2(36) are text, sent as stored).
+    expect(rows.work_orders?.map((o) => o.id)).toEqual([TEST_DB === 'mysql' || TEST_DB === 'oracle' ? 'B3D9A4C2-0000-4000-8000-00000000000A' : 'b3d9a4c2-0000-4000-8000-00000000000a']);
     expect(rows.products?.find((p) => p.sku === 'FLT-100')).toMatchObject({ price: decimal('26.5', '26.50'), stock: 38 });
 
     // Pulled once: the next pull is empty.

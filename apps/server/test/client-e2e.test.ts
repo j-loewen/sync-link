@@ -13,13 +13,14 @@ import { httpTransport, liveSocket, MemoryStore, SyncClient, SyncError, type Cli
 import { SqliteStore } from '@sync-link/client-node-sqlite';
 import { runCli } from '@sync-link/demo-cli';
 import type { DeviceDto, WireRow } from '@sync-link/protocol';
-import { CUSTOMERS, LINES, PRODUCTS, REGIONS, world, WORK_ORDERS, type World } from './sync-world';
+import { CUSTOMERS, day, LINES, PRODUCTS, REGIONS, world, WORK_ORDERS, type World } from './sync-world';
 
 const OVEN = '6f1c2a7e-3b0d-4c47-9a51-0d6f7b2e9c11';
 
 /** The sync port in memory; `fail` loses the next request to a path before or after the server handled it. */
 class FlakyNet implements Transport {
   private failures: { path: string; when: 'request' | 'response'; skip: number }[] = [];
+  private hooks: { path: string; run: () => Promise<void> }[] = [];
   readonly calls: string[] = [];
 
   constructor(private readonly app: FastifyInstance) {}
@@ -29,8 +30,15 @@ class FlakyNet implements Transport {
     this.failures.push({ path, when, skip });
   }
 
+  /** Runs `run` before the next request to `path` is sent. */
+  before(path: string, run: () => Promise<void>) {
+    this.hooks.push({ path, run });
+  }
+
   async request(method: 'GET' | 'POST', path: string, body: unknown, token: string | null) {
     this.calls.push(path);
+    const hook = this.hooks.findIndex((h) => h.path === path);
+    if (hook >= 0) await this.hooks.splice(hook, 1)[0]!.run();
     const i = this.failures.findIndex((f) => f.path === path);
     const failure = i >= 0 && this.failures[i]!.skip-- === 0 ? this.failures.splice(i, 1)[0] : undefined;
     if (failure?.when === 'request') throw new Error('connection reset');
@@ -105,7 +113,7 @@ describe.each(STORES)('client with the %s store', (_name, makeStore) => {
     const customer = await client.insert('customers', { name: 'Fresh', region_id: 1, email: 'f@example.com', phone: '555' });
     expect(customer.id).toBe(-1);
     const id = '11111111-2222-4333-8444-555555555555';
-    await client.insert('work_orders', { id, customer_id: -1, technician_id: null, scheduled_on: '2026-12-20', status: 'open', note: 'New', updated_at: '2026-12-15T08:00:00' });
+    await client.insert('work_orders', { id, customer_id: -1, technician_id: null, scheduled_on: day('2026-12-20'), status: 'open', note: 'New', updated_at: '2026-12-15T08:00:00' });
     await client.insert('work_order_lines', { work_order_id: id, line_no: 1, sku: 'FLT-100', quantity: 2, unit_price: '12.5' });
     await client.update('customers', { id: 1 }, { name: 'Bakery M.' });
     await client.delete('work_orders', { id: OVEN });
@@ -224,6 +232,23 @@ describe.each(STORES)('client with the %s store', (_name, makeStore) => {
     await client.login('anna', 'password123');
     await client.sync();
     expect(await w.other.get('SELECT name FROM customers WHERE id = 1')).toEqual({ name: 'Later' });
+  });
+
+  it('stays signed in when a sync that started before signing in again fails with the old token', async () => {
+    const w = await world();
+    const { client, net } = await device(w);
+    await client.sync();
+    const old = (await client.account())!.device.id;
+    // While a sync runs: the admin revokes the device, and the user signs in again.
+    net.before('/sync/v1/pull', async () => {
+      expect((await w.browser.delete(`/api/devices/${old}`)).statusCode).toBe(204);
+      await client.login('anna', 'password123');
+    });
+    const err = (await client.sync().catch((e: unknown) => e)) as SyncError;
+    expect(err).toMatchObject({ code: 'invalid_token', signedOut: true });
+    expect(await client.account()).not.toBeNull();
+    await client.sync();
+    await expectInSync(w, client);
   });
 
   it('runs one sync at a time; asking meanwhile runs one more after it', async () => {

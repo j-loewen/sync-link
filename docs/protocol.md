@@ -79,6 +79,9 @@ Signs the device out (`204`); its token stops working.
 | 403 | `device_blocked` | The admin blocked this device | Stop syncing; tell the user |
 | 403 | `user_disabled` | The admin disabled the user | Stop syncing; tell the user |
 
+Forget only the token the refused request carried: a sync that began before the user signed in again
+must not sign out the new session when its old token is refused.
+
 Live notifications follow in milestone 9 (see [roadmap.md](roadmap.md)).
 
 ## Device schema

@@ -54,8 +54,30 @@ export interface MssqlSettings {
   metaSchema: string;
 }
 
+/** Connection settings of an Oracle Database (19c+) target database. */
+export interface OracleSettings {
+  type: 'oracle';
+  /**
+   * DB_URL: an Oracle connect string (Easy Connect such as host:1521/service or
+   * tcps://host:2484/service, or a (DESCRIPTION=...) descriptor), or
+   * oracle://user:password@host:port/service. When set, host, port and database are not used;
+   * user and password are, unless the oracle:// URL has them.
+   */
+  url: string | null;
+  host: string;
+  port: number;
+  /** DB_NAME: the service name (FREEPDB1, ORCLPDB1, ...). */
+  database: string;
+  user: string;
+  password: string;
+  /** DB_SSL: off, on (TLS, the server's certificate is verified), no-verify (TLS without matching the server's name). */
+  ssl: 'off' | 'on' | 'no-verify';
+  /** DB_META_SCHEMA: an existing schema (user) for sync-link's own `_sl_*` objects; null: the connecting user's own schema. */
+  metaSchema: string | null;
+}
+
 /** Connection settings of the target database, from DB_* environment variables. */
-export type DialectSettings = { type: 'sqlite'; file: string } | PostgresSettings | MysqlSettings | MssqlSettings;
+export type DialectSettings = { type: 'sqlite'; file: string } | PostgresSettings | MysqlSettings | MssqlSettings | OracleSettings;
 
 /** A problem with the target database that the admin can fix; `message` says how. */
 export class DialectError extends Error {

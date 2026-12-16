@@ -1,7 +1,7 @@
 import type { LogicalType } from './logical-types';
 
-/** Database types sync-link can connect to (DB_TYPE). More follow, one at a time. */
-export const DB_TYPES = ['sqlite', 'postgres', 'mysql', 'mssql'] as const;
+/** Database types sync-link can connect to (DB_TYPE). */
+export const DB_TYPES = ['sqlite', 'postgres', 'mysql', 'mssql', 'oracle'] as const;
 export type DbType = (typeof DB_TYPES)[number];
 
 /** GET /api/database, POST /api/database/check */

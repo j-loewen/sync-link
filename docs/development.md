@@ -25,7 +25,7 @@ customers, products, work orders and their lines. It covers integer, text and UU
 composite key, foreign keys, defaults, a generated column and a table without a primary key; the
 dialect tests use it too.
 
-### PostgreSQL, MySQL, MariaDB, SQL Server and the other databases
+### PostgreSQL, MySQL, MariaDB, SQL Server and Oracle
 
 The adapters for database servers are developed against containers on the Docker host
 (`docker-compose.dev-dbs.yml`, one profile per database):
@@ -36,15 +36,18 @@ docker compose -f docker-compose.dev-dbs.yml --profile pg up -d        # Postgre
 docker compose -f docker-compose.dev-dbs.yml --profile mysql up -d     # MySQL 8.4 (port 3306)
 docker compose -f docker-compose.dev-dbs.yml --profile mariadb up -d   # MariaDB 11.4 (port 3307)
 docker compose -f docker-compose.dev-dbs.yml --profile mssql up -d     # SQL Server 2022 Developer (port 1433)
+docker compose -f docker-compose.dev-dbs.yml --profile oracle up -d    # Oracle 23ai Free (port 1521)
 ```
 
 Each loads the sample into the database `sample`; the password is `sync-link-dev` (SQL Server, whose
-password policy wants more: `Sync-link-dev1`, user `sa`).
+password policy wants more: `Sync-link-dev1`, user `sa`). Oracle has users instead of databases: the sample is
+the schema `SAMPLE` (password `sync_link_dev`) in the service `FREEPDB1`; `SYSTEM` has the same password.
 
-For `npm run dev` against one, put in `apps/server/.env.dev`: `DB_TYPE=postgres` (or `mysql`, `mariadb`, `mssql`),
+For `npm run dev` against one, put in `apps/server/.env.dev`: `DB_TYPE=postgres` (or `mysql`, `mariadb`, `mssql`, `oracle`),
 `DB_HOST=<docker host>`, `DB_PORT` if not the default, `DB_NAME=sample`, `DB_USER=postgres` (MySQL and
-MariaDB: `root`; SQL Server: `sa`), `DB_PASSWORD=sync-link-dev` (SQL Server: `Sync-link-dev1`). The samples
-`samples/sample.postgres.sql`, `samples/sample.mysql.sql` and `samples/sample.mssql.sql` have the same tables and rows as `samples/sample.sql`.
+MariaDB: `root`; SQL Server: `sa`), `DB_PASSWORD=sync-link-dev` (SQL Server: `Sync-link-dev1`); Oracle: `DB_NAME=FREEPDB1`,
+`DB_USER=sample`, `DB_PASSWORD=sync_link_dev`. The samples
+`samples/sample.postgres.sql`, `samples/sample.mysql.sql`, `samples/sample.mssql.sql` and `samples/sample.oracle.sql` have the same tables and rows as `samples/sample.sql`.
 
 Tests:
 
@@ -53,11 +56,13 @@ TEST_DB=postgres TEST_DB_HOST=<docker host> npm test                    # Postgr
 TEST_DB=mysql TEST_DB_HOST=<docker host> npm test                       # MySQL
 TEST_DB=mysql TEST_DB_HOST=<docker host> TEST_DB_PORT=3307 npm test     # MariaDB (the same adapter)
 TEST_DB=mssql TEST_DB_HOST=<docker host> npm test                       # SQL Server
+TEST_DB=oracle TEST_DB_HOST=<docker host> npm test                      # Oracle
 ```
 
 (PowerShell: `$env:TEST_DB='postgres'; $env:TEST_DB_HOST='<docker host>'; npm test`.) `TEST_DB_PORT`,
-`TEST_DB_USER` and `TEST_DB_PASSWORD` default to the compose file's ports (`5432`, `3306`, `1433`), `postgres` / `root` / `sa`
-and `sync-link-dev` (SQL Server: `Sync-link-dev1`). Every test creates a database of its own (`sl_test_...`) and drops it afterwards.
+`TEST_DB_USER` and `TEST_DB_PASSWORD` default to the compose file's ports (`5432`, `3306`, `1433`, `1521`), `postgres` / `root` / `sa` / `system`
+and `sync-link-dev` (SQL Server: `Sync-link-dev1`, Oracle: `sync_link_dev`). Every test creates a database of its own (`sl_test_...`;
+Oracle: a user, in the service `TEST_DB_NAME`, default `FREEPDB1`) and drops it afterwards.
 `TEST_DB` (default `sqlite`) selects the database of the server tests that use the sample
 (`test/sync-world.ts`, `packages/dialects/test/targets.ts`); a database type's own adapter tests run
 only when `TEST_DB` is that type. On a database server the test timeout is 30 s (DDL is slower than SQLite's).
