@@ -19,6 +19,7 @@ import {
 import { errno, explain, isSqlError, Params, quote, tableName, TIMEOUT_ERRORS } from './sql';
 import * as tracking from './tracking';
 import { mysqlLogicalType } from './types';
+import { DbClock } from '../clock';
 import { prepareSessions, runSession } from './write';
 
 /** How long the admin's queries (previews, filter checks, the user source) may run. */
@@ -86,6 +87,10 @@ export class MysqlDialect implements Dialect {
   private product = 'MySQL';
   private mariadb = false;
   private sessionsReady = false;
+  /** The database server's clock: change times are reported on sync-link's. */
+  private readonly clock = new DbClock(() =>
+    this.use(async (db) => Number(((await db.query<RowDataPacket[]>('SELECT CAST(UNIX_TIMESTAMP(NOW(3)) * 1000 AS CHAR) AS t'))[0][0] as { t: string } | undefined)?.t)),
+  );
   /** Connections that have sync-link's session settings. */
   private readonly prepared = new WeakSet<object>();
 
@@ -136,6 +141,7 @@ export class MysqlDialect implements Dialect {
       await pool.end().catch(() => undefined);
       throw this.explain(err);
     }
+    await this.clock.measure().catch(() => undefined);
   }
 
   private explain(err: unknown): DialectError {
@@ -391,12 +397,13 @@ export class MysqlDialect implements Dialect {
   }
 
   async session<T>(origin: string | null, work: (session: WriteSession) => Promise<T>): Promise<T> {
+    await this.clock.refresh();
     return this.use(async (db) => {
       if (!this.sessionsReady) {
         await prepareSessions(db, this.meta, (err) => this.explain(err));
         this.sessionsReady = true;
       }
-      return runSession(db, this.meta, origin, work, (err) => this.explain(err));
+      return runSession(db, this.meta, origin, (session) => work(this.clock.session(session)), (err) => this.explain(err));
     });
   }
 
@@ -405,7 +412,8 @@ export class MysqlDialect implements Dialect {
   }
 
   async trackingStatus(): Promise<TrackingInfo> {
-    return this.use((db) => tracking.trackingStatus(db, this.meta));
+    await this.clock.refresh();
+    return this.clock.status(await this.use((db) => tracking.trackingStatus(db, this.meta)));
   }
 
   async installTracking(table: TableRef): Promise<void> {

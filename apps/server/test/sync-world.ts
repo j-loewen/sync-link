@@ -11,7 +11,7 @@ import { client, deviceClient, makeApps } from './helpers';
 import { createTestTarget, TEST_DB, type TestDbType } from '../../../packages/dialects/test/targets';
 
 /** The schema of the sample tables: PostgreSQL has them in public, SQLite has no schemas. */
-export const SCHEMA: string | null = TEST_DB === 'postgres' ? 'public' : null;
+export const SCHEMA: string | null = TEST_DB === 'postgres' ? 'public' : TEST_DB === 'mssql' ? 'dbo' : null;
 export { TEST_DB, type TestDbType };
 
 const cleanups: (() => Promise<void> | void)[] = [];

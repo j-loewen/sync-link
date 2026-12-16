@@ -39,13 +39,13 @@ server retries every 30 seconds.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `DB_TYPE` | — | `sqlite`, `postgres`, `mysql` or `mariadb` (the same adapter). More types follow (SQL Server, Oracle). |
+| `DB_TYPE` | — | `sqlite`, `postgres`, `mysql` or `mariadb` (the same adapter), `mssql` (SQL Server, Azure SQL). Oracle follows. |
 | `DB_FILE` | — | SQLite: path of the database file **inside the container**, e.g. `/target/business.db`. |
-| `DB_HOST` | — | Database servers: host name or IP address. |
-| `DB_PORT` | `5432` / `3306` | Database servers: the port (PostgreSQL / MySQL and MariaDB). |
+| `DB_HOST` | — | Database servers: host name or IP address. SQL Server: `host\instance` for a named instance. |
+| `DB_PORT` | `5432` / `3306` / `1433` | Database servers: the port (PostgreSQL / MySQL and MariaDB / SQL Server; a named SQL Server instance without `DB_PORT`: the port SQL Server Browser tells). |
 | `DB_NAME` | — | Database servers: the database. |
-| `DB_USER` | `postgres` / `root` | Database servers: the user sync-link signs in as ([PostgreSQL permissions](databases.md#the-database-user), [MySQL permissions](databases.md#the-database-user-1)). |
+| `DB_USER` | `postgres` / `root` / `sa` | Database servers: the user sync-link signs in as ([PostgreSQL permissions](databases.md#the-database-user), [MySQL permissions](databases.md#the-database-user-1), [SQL Server permissions](databases.md#the-database-user-2)). |
 | `DB_PASSWORD` | — | Database servers: its password. |
-| `DB_URL` | — | Database servers: the whole connection as `postgres://user:password@host:port/database?sslmode=...` or `mysql://user:password@host:port/database`, instead of the five above. |
-| `DB_SSL` | `off` | Database servers: `on` connects with TLS and verifies the server's certificate; `no-verify` uses TLS without verifying it. |
-| `DB_META_SCHEMA` | `sync_link` / — | Where sync-link's own objects go. PostgreSQL: their schema (created if missing). MySQL and MariaDB: a database of their own (created if missing); empty: the target database. |
+| `DB_URL` | — | Database servers: the whole connection as `postgres://user:password@host:port/database?sslmode=...` or `mysql://user:password@host:port/database` or `mssql://user:password@host:port/database` (SQL Server also takes an ADO.NET connection string: `Server=host,port;Database=...;User Id=...;Password=...`), instead of the five above. |
+| `DB_SSL` | `off` | Database servers: `on` connects with TLS and verifies the server's certificate; `no-verify` uses TLS without verifying it (SQL Server's self-signed certificate). Azure SQL needs `on`. |
+| `DB_META_SCHEMA` | `sync_link` / — | Where sync-link's own objects go. PostgreSQL: their schema (created if missing). MySQL and MariaDB: a database of their own (created if missing); empty: the target database. SQL Server: their schema (created if missing). |

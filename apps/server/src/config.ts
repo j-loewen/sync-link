@@ -93,27 +93,43 @@ function targetDb(env: NodeJS.ProcessEnv): TargetDbConfig | undefined {
     case 'mysql':
     case 'mariadb':
       return server(env, 'mysql', type);
+    case 'mssql':
+    case 'sqlserver':
+      return server(env, 'mssql', type);
     default:
       return { invalid: `DB_TYPE "${type}" is not supported (yet). Supported: ${DB_TYPES.join(', ')}.` };
   }
 }
 
-/** A database server: PostgreSQL, or MySQL/MariaDB (DB_TYPE mysql or mariadb: the same adapter). */
-function server(env: NodeJS.ProcessEnv, type: 'postgres' | 'mysql', name: string = type): TargetDbConfig {
+/** A database server: PostgreSQL, MySQL/MariaDB (DB_TYPE mysql or mariadb: the same adapter) or SQL Server. */
+function server(env: NodeJS.ProcessEnv, type: 'postgres' | 'mysql' | 'mssql', name: string = type): TargetDbConfig {
   const url = env.DB_URL?.trim() || null;
-  const host = env.DB_HOST?.trim() ?? '';
+  let host = env.DB_HOST?.trim() ?? '';
+  // SQL Server: DB_HOST host\instance names an instance; its port comes from SQL Server Browser unless DB_PORT is set.
+  let instance: string | null = null;
+  if (type === 'mssql') {
+    const at = host.indexOf('\\');
+    if (at >= 0) {
+      instance = host.slice(at + 1).trim() || null;
+      host = host.slice(0, at).trim();
+    }
+  }
   if (!url && !host) return { invalid: `DB_TYPE is ${name}, but neither DB_HOST nor DB_URL is set.` };
   const database = env.DB_NAME?.trim() ?? '';
   if (!url && !database) return { invalid: `DB_TYPE is ${name}, but DB_NAME (the database) is not set.` };
   let dbPort: number;
   try {
-    dbPort = port(env, 'DB_PORT', type === 'postgres' ? 5432 : 3306);
+    dbPort = port(env, 'DB_PORT', type === 'postgres' ? 5432 : type === 'mysql' ? 3306 : 1433);
   } catch (err) {
     return { invalid: (err as Error).message };
   }
   const sslRaw = (env.DB_SSL?.trim().toLowerCase() || 'off').replace(/^(false|0|no|disable)$/, 'off').replace(/^(true|1|yes|require|verify-full)$/, 'on');
   if (sslRaw !== 'off' && sslRaw !== 'on' && sslRaw !== 'no-verify') return { invalid: `DB_SSL must be off, on or no-verify, got "${env.DB_SSL}".` };
   const common = { url, host, port: dbPort, database, password: env.DB_PASSWORD ?? '', ssl: sslRaw } as const;
+  if (type === 'mssql') {
+    const instancePort = instance && !env.DB_PORT?.trim() ? null : dbPort;
+    return { type, ...common, port: instancePort, instance, user: env.DB_USER?.trim() || 'sa', metaSchema: env.DB_META_SCHEMA?.trim() || 'sync_link' };
+  }
   if (type === 'mysql') {
     // Without DB_META_SCHEMA sync-link's tables go into the target database itself.
     return { type, ...common, user: env.DB_USER?.trim() || 'root', metaSchema: env.DB_META_SCHEMA?.trim() || null };

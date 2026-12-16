@@ -201,7 +201,7 @@ describe('sending changes: push', () => {
     const [kept, queued, refused] = lastPush(d).results;
     expect(kept).toMatchObject({ status: 'conflict', conflicts: [{ column: null, winner: 'server' }], row: { id: 2, email: 'changed@example.com' } });
     expect(queued).toMatchObject({ status: 'conflict', conflicts: [{ column: null, winner: 'manual' }], row: { id: OVEN, status: 'started' } });
-    expect(refused).toMatchObject({ status: 'rejected', reason: 'db_error', message: expect.stringMatching(/FOREIGN KEY/i), row: { id: 1 } });
+    expect(refused).toMatchObject({ status: 'rejected', reason: 'db_error', message: expect.stringMatching(/FOREIGN KEY|REFERENCE constraint/i), row: { id: 1 } });
     await w.expectInSync(d);
 
     const [open] = await w.conflicts();
@@ -448,5 +448,5 @@ describe('sending changes: randomized', () => {
     };
     expect(seen).toEqual({ conflicts: expect.any(Number), rejected: expect.any(Number), serverKeys: expect.any(Number), replayed: expect.any(Number) });
     for (const [what, count] of Object.entries(seen)) expect(count, what).toBeGreaterThan(0);
-  }, 30_000);
+  }, 120_000); // thousands of round trips: about a minute against a database server over a slow link
 });

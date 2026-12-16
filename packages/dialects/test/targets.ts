@@ -2,33 +2,36 @@
  * Target databases for tests: a fresh database with the sample data per test, and a connection
  * to it "as another application". The dialect tests and the server tests use it.
  *
- * TEST_DB selects the database the tests run against: sqlite (default), postgres or mysql (MySQL
- * or MariaDB: the server decides). The database server comes from TEST_DB_HOST, TEST_DB_PORT
- * (5432, 3306), TEST_DB_USER (postgres, root) and TEST_DB_PASSWORD (sync-link-dev, as in
- * docker-compose.dev-dbs.yml); each test creates its own database there and drops it afterwards.
+ * TEST_DB selects the database the tests run against: sqlite (default), postgres, mysql (MySQL
+ * or MariaDB: the server decides) or mssql. The database server comes from TEST_DB_HOST,
+ * TEST_DB_PORT (5432, 3306, 1433), TEST_DB_USER (postgres, root, sa) and TEST_DB_PASSWORD
+ * (sync-link-dev, for SQL Server Sync-link-dev1, as in docker-compose.dev-dbs.yml); each test
+ * creates its own database there and drops it afterwards.
  * A database type's own dialect tests run when TEST_DB is that type.
  */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
+import mssql from 'mssql';
 import mysql from 'mysql2/promise';
 import pg from 'pg';
 import type { DialectSettings } from '../src';
 
-export type TestDbType = 'sqlite' | 'postgres' | 'mysql';
+export type TestDbType = 'sqlite' | 'postgres' | 'mysql' | 'mssql';
 
 const SAMPLES = path.resolve(__dirname, '../../../samples');
 export const SAMPLE_SQL: Record<TestDbType, string> = {
   sqlite: fs.readFileSync(path.join(SAMPLES, 'sample.sql'), 'utf8'),
   postgres: fs.readFileSync(path.join(SAMPLES, 'sample.postgres.sql'), 'utf8'),
   mysql: fs.readFileSync(path.join(SAMPLES, 'sample.mysql.sql'), 'utf8'),
+  mssql: fs.readFileSync(path.join(SAMPLES, 'sample.mssql.sql'), 'utf8'),
 };
 
 export const TEST_DB: TestDbType = (() => {
   const type = (process.env.TEST_DB ?? 'sqlite').trim().toLowerCase();
-  if (type === 'sqlite' || type === 'postgres' || type === 'mysql') return type;
-  throw new Error(`TEST_DB must be sqlite, postgres or mysql, got "${type}"`);
+  if (type === 'sqlite' || type === 'postgres' || type === 'mysql' || type === 'mssql') return type;
+  throw new Error(`TEST_DB must be sqlite, postgres, mysql or mssql, got "${type}"`);
 })();
 
 export interface TestServer {
@@ -38,10 +41,14 @@ export interface TestServer {
   password: string;
 }
 
-const DEFAULTS = { postgres: { port: 5432, user: 'postgres' }, mysql: { port: 3306, user: 'root' } };
+const DEFAULTS = {
+  postgres: { port: 5432, user: 'postgres', password: 'sync-link-dev' },
+  mysql: { port: 3306, user: 'root', password: 'sync-link-dev' },
+  mssql: { port: 1433, user: 'sa', password: 'Sync-link-dev1' },
+};
 
 /** The database server for tests of a type; null unless TEST_DB is that type. */
-function testServer(type: 'postgres' | 'mysql'): TestServer | null {
+function testServer(type: 'postgres' | 'mysql' | 'mssql'): TestServer | null {
   if (TEST_DB !== type) return null;
   const host = process.env.TEST_DB_HOST?.trim();
   if (!host) throw new Error(`TEST_DB is ${type}: set TEST_DB_HOST (and TEST_DB_PORT, TEST_DB_USER, TEST_DB_PASSWORD if not the defaults)`);
@@ -49,7 +56,7 @@ function testServer(type: 'postgres' | 'mysql'): TestServer | null {
     host,
     port: Number(process.env.TEST_DB_PORT ?? DEFAULTS[type].port),
     user: process.env.TEST_DB_USER ?? DEFAULTS[type].user,
-    password: process.env.TEST_DB_PASSWORD ?? 'sync-link-dev',
+    password: process.env.TEST_DB_PASSWORD ?? DEFAULTS[type].password,
   };
 }
 
@@ -57,6 +64,8 @@ function testServer(type: 'postgres' | 'mysql'): TestServer | null {
 export const pgServer = () => testServer('postgres');
 /** The MySQL or MariaDB server for tests; null unless TEST_DB is mysql. */
 export const mysqlServer = () => testServer('mysql');
+/** The SQL Server for tests; null unless TEST_DB is mssql. */
+export const mssqlServer = () => testServer('mssql');
 
 /** sync-link's schema in test databases. */
 export const PG_META_SCHEMA = 'sync_link';
@@ -100,6 +109,7 @@ export interface TestTarget {
 export async function createTestTarget({ type = TEST_DB, extraSql = '' }: { type?: TestDbType; extraSql?: string } = {}): Promise<TestTarget> {
   if (type === 'postgres') return createPostgres(extraSql);
   if (type === 'mysql') return createMysql(extraSql);
+  if (type === 'mssql') return createMssql(extraSql);
   return createSqlite(extraSql);
 }
 
@@ -432,6 +442,243 @@ async function createMysql(extraSql: string): Promise<TestTarget> {
       } finally {
         await drop.end();
       }
+    },
+  };
+}
+
+/** A connection to the SQL Server (master, or a test database): one session, so transactions and session context hold. */
+export async function mssqlPool(server: TestServer, database = 'master'): Promise<mssql.ConnectionPool> {
+  const pool = new mssql.ConnectionPool({
+    server: server.host,
+    port: server.port,
+    user: server.user,
+    password: server.password,
+    database,
+    options: { encrypt: false, trustServerCertificate: true, useUTC: true },
+    pool: { max: 1, min: 0 },
+    connectionTimeout: 10_000,
+    requestTimeout: 60_000,
+  });
+  pool.on('error', () => undefined);
+  await pool.connect();
+  return pool;
+}
+
+/**
+ * The tests' SQL for SQL Server: `?` placeholders as @p1, @p2, ...; `||` (joining text, as in
+ * PostgreSQL and SQLite) as +. Outside quotes only.
+ */
+export function tsql(text: string): string {
+  let n = 0;
+  let out = '';
+  let quoteChar: string | null = null;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (quoteChar) {
+      if (ch === quoteChar) quoteChar = null;
+      out += ch;
+    } else if (ch === "'" || ch === '"') {
+      quoteChar = ch;
+      out += ch;
+    } else if (ch === '?') {
+      out += `@p${++n}`;
+    } else if (ch === '|' && text[i + 1] === '|') {
+      out += '+';
+      i++;
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+const mssqlBind = (request: mssql.Request, params: unknown[]) => {
+  params.forEach((v, i) => {
+    const name = `p${i + 1}`;
+    if (v instanceof Uint8Array) request.input(name, mssql.VarBinary(mssql.MAX), Buffer.from(v));
+    else if (typeof v === 'bigint') request.input(name, mssql.BigInt, v.toString());
+    else if (typeof v === 'string' || v === null || v === undefined) request.input(name, mssql.NVarChar(mssql.MAX), v ?? null);
+    else if (typeof v === 'number' && !Number.isInteger(v)) request.input(name, mssql.Float, v);
+    else request.input(name, v);
+  });
+};
+
+export async function mssqlSql(server: TestServer, database: string): Promise<TestSql> {
+  const pool = await mssqlPool(server, database);
+  /** Tables with an identity column: each INSERT that names it runs with IDENTITY_INSERT on (as the tests insert ids). */
+  let identities: Map<string, string> | null = null;
+  const withIdentityInsert = async (text: string): Promise<string> => {
+    const inserts = [...text.matchAll(/(^|[;\n])(\s*)INSERT\s+INTO\s+"?(\w+)"?\s*\(([^)]*)\)/gi)];
+    if (inserts.length === 0) return text;
+    identities ??= new Map(
+      (await pool.request().query<{ t: string; c: string }>('SELECT OBJECT_NAME(object_id) AS t, name AS c FROM sys.identity_columns WHERE OBJECTPROPERTY(object_id, \'IsUserTable\') = 1')).recordset.map((r) => [
+        r.t.toLowerCase(),
+        r.c.toLowerCase(),
+      ]),
+    );
+    // One table at a time may have it on: switched before each INSERT, off at the end.
+    let out = '';
+    let from = 0;
+    let on: string | null = null;
+    for (const m of inserts) {
+      const table = m[3]!;
+      const column = identities.get(table.toLowerCase());
+      const named = m[4]!.split(',').map((c) => c.trim().replace(/"/g, '').toLowerCase());
+      const wanted = column && named.includes(column) ? table : null;
+      if (wanted === on) continue;
+      const at = m.index + m[1]!.length;
+      out += text.slice(from, at) + (on ? ` SET IDENTITY_INSERT [${on}] OFF;` : '') + (wanted ? ` SET IDENTITY_INSERT [${wanted}] ON;` : '');
+      from = at;
+      on = wanted;
+    }
+    return out + text.slice(from) + (on ? `; SET IDENTITY_INSERT [${on}] OFF;` : '');
+  };
+  const q = async (text: string, params: unknown[], arrays = false) => {
+    const request = pool.request();
+    request.arrayRowMode = arrays;
+    mssqlBind(request, params);
+    const statement = await withIdentityInsert(tsql(text));
+    // query (sp_executesql) also for arrays without values: only query returns the columns' types.
+    return params.length > 0 || arrays ? request.query(statement) : request.batch(statement);
+  };
+  /**
+   * Raw rows with exact values written the way SQL Server writes them as text (as sync-link reads
+   * them): decimals with their scale, date and time types in ISO form (fractions to the column's
+   * scale, none when zero; the driver's Date holds milliseconds only), datetimeoffset in UTC with Z.
+   */
+  const rawRows = (result: mssql.IResult<unknown>) => {
+    const rows = lastSet<unknown[]>(result);
+    const sets = (result as unknown as { columns?: { type: unknown; scale?: number }[][] }).columns ?? [];
+    const columns = sets[sets.length - 1] ?? [];
+    const fraction = (d: Date, digits: number) => (d.getUTCMilliseconds() === 0 || digits === 0 ? '' : `.${String(d.getUTCMilliseconds()).padStart(3, '0').padEnd(digits, '0')}`);
+    const text = (v: unknown, c: { type: unknown; scale?: number } | undefined) => {
+      if (v === null || v === undefined || !c) return v;
+      const type = c.type;
+      if (typeof v === 'number' && (type === mssql.Decimal || type === mssql.Numeric)) return v.toFixed(c.scale ?? 0);
+      if (typeof v === 'number' && (type === mssql.Money || type === mssql.SmallMoney)) return v.toFixed(4);
+      if (!(v instanceof Date)) return v;
+      const iso = v.toISOString().slice(0, 19);
+      if (type === mssql.Date) return iso.slice(0, 10);
+      if (type === mssql.SmallDateTime) return iso;
+      if (type === mssql.DateTime) return iso + fraction(v, 3);
+      if (type === mssql.DateTimeOffset) return `${iso}${fraction(v, c.scale ?? 7)}Z`;
+      return iso + fraction(v, c.scale ?? 7);
+    };
+    return rows.map((row) => row.map((v, i) => text(v, columns[i])));
+  };
+  const lastSet = <T>(result: mssql.IResult<unknown>) => {
+    const sets = result.recordsets as unknown as T[][];
+    return sets[sets.length - 1] ?? [];
+  };
+  /** Friendly rows: bigint values as numbers; dates as text, as the other databases' tests read them ('2026-12-15 08:00:00'). */
+  const friendly = (result: mssql.IResult<unknown>) => {
+    const rows = lastSet<Record<string, unknown>>(result);
+    const columns = ((rows as unknown as { columns?: Record<string, { type: unknown }> }).columns ?? {}) as Record<string, { type: unknown }>;
+    const value = (k: string, v: unknown) => {
+      if (typeof v === 'bigint') return Number(v);
+      if (!(v instanceof Date)) return v;
+      const iso = v.toISOString();
+      if (columns[k]?.type === mssql.Date) return iso.slice(0, 10);
+      return `${iso.slice(0, 10)} ${iso.slice(11, 19)}${v.getUTCMilliseconds() ? iso.slice(19, 23) : ''}`;
+    };
+    return rows.map((row) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, value(k, v)])));
+  };
+  let open = true;
+  return {
+    type: 'mssql',
+    exec: async (text) => {
+      // Its DDL may add tables: the identity columns are looked up again (also after it).
+      identities = null;
+      await q(text, []).finally(() => (identities = null));
+    },
+    run: async (text, ...params) => (await q(text, params)).rowsAffected.reduce((a, b) => a + b, 0),
+    all: async <T>(text: string, ...params: unknown[]) => friendly(await q(text, params)) as T[],
+    get: async <T>(text: string, ...params: unknown[]) => friendly(await q(text, params))[0] as T | undefined,
+    column: async <T>(text: string, ...params: unknown[]) => friendly(await q(text, params)).map((r) => Object.values(r)[0]) as T[],
+    raw: async (text, ...params) => rawRows(await q(text, params, true)),
+    withOrigin: async (origin, work) => {
+      await pool.request().input('o', mssql.NVarChar(255), origin).batch("EXEC sp_set_session_context @key = N'sync_link_origin', @value = @o");
+      await pool.request().batch('BEGIN TRANSACTION');
+      try {
+        await work();
+        await pool.request().batch('COMMIT');
+      } catch (err) {
+        await pool.request().batch('IF @@TRANCOUNT > 0 ROLLBACK').catch(() => undefined);
+        throw err;
+      } finally {
+        await pool.request().batch("EXEC sp_set_session_context @key = N'sync_link_origin', @value = NULL");
+      }
+    },
+    meta: (name) => `[${MSSQL_META_SCHEMA}].[${name}]`,
+    close: async () => {
+      if (open) await pool.close().catch(() => undefined);
+      open = false;
+    },
+  };
+}
+
+/** sync-link's schema in SQL Server test databases. */
+export const MSSQL_META_SCHEMA = 'sync_link';
+
+/** Drops a test database, ending its other sessions (a dialect's pool) first. */
+export async function dropMssqlDatabase(server: TestServer, database: string) {
+  const admin = await mssqlPool(server);
+  try {
+    await admin
+      .request()
+      .batch(`IF DB_ID(N'${database}') IS NOT NULL BEGIN ALTER DATABASE [${database}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [${database}]; END`);
+  } finally {
+    await admin.close();
+  }
+}
+
+async function createMssql(extraSql: string): Promise<TestTarget> {
+  const server = mssqlServer();
+  if (!server) throw new Error('No SQL Server for tests: set TEST_DB=mssql and TEST_DB_HOST');
+  const database = `sl_test_${process.pid}_${Date.now().toString(36)}_${++databases}`;
+  const admin = await mssqlPool(server);
+  try {
+    await admin.request().batch(`CREATE DATABASE [${database}]`);
+  } finally {
+    await admin.close();
+  }
+  const opened: TestSql[] = [];
+  const connect = async () => {
+    const s = await mssqlSql(server, database);
+    opened.push(s);
+    return s;
+  };
+  const sql = await connect();
+  await sql.exec(SAMPLE_SQL.mssql + extraSql);
+  const settings: DialectSettings = {
+    type: 'mssql',
+    url: null,
+    host: server.host,
+    port: server.port,
+    instance: null,
+    database,
+    user: server.user,
+    password: server.password,
+    ssl: 'off',
+    metaSchema: MSSQL_META_SCHEMA,
+  };
+  return {
+    type: 'mssql',
+    settings,
+    env: {
+      DB_TYPE: 'mssql',
+      DB_HOST: server.host,
+      DB_PORT: String(server.port),
+      DB_NAME: database,
+      DB_USER: server.user,
+      DB_PASSWORD: server.password,
+      DB_META_SCHEMA: MSSQL_META_SCHEMA,
+    },
+    sql,
+    connect,
+    close: async () => {
+      for (const s of opened) await s.close();
+      await dropMssqlDatabase(server, database);
     },
   };
 }

@@ -165,7 +165,13 @@ last_seen, blocked) · profiles (draft JSON) · profile_versions (immutable publ
     Triggers only append to a per-table log; sync-link numbers committed log rows in commit order before
     reading (READ COMMITTED). Prepared statements for everything with values; timeouts per server
     (`max_execution_time` / `max_statement_time`); TRUNCATE runs no triggers (documented: repair reloads).
-13. **MSSQL dialect.**
+13. ✅ **MSSQL dialect.** `DB_TYPE=mssql` (SQL Server 2016+, Azure SQL; driver `mssql`/tedious, pure JS); the full
+    test suite runs against SQL Server 2022 in `docker-compose.dev-dbs.yml` (`TEST_DB=mssql`). Tables of every
+    schema; sync-link's objects in their own schema. One statement-level trigger per table appends keys to a
+    per-table log (sequence numbers, row locks only); sync-link numbers committed log rows (READPAST) before
+    reading; reads in a snapshot where the database allows it. Values read exactly as text (decimal, dates);
+    filters checked to stay one expression; an application trigger that ends the transaction makes the batch
+    run again without that change. TRUNCATE and bulk loads run no triggers (documented: repair reloads).
 14. **Oracle dialect.**
 15. **First client (for testing on Windows)**, done right after 10, in two steps:
    - 15a ✅ `@sync-link/client-core` (`clients/core`: storage-agnostic `SyncClient` with outbox, cursor,

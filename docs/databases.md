@@ -8,7 +8,7 @@ The **Database** page of the web UI shows whether the connection works, and ever
 columns, keys and how each column type is synchronized ("sync type"). A table needs a **primary
 key** to be synchronized; tables without one are marked.
 
-Supported so far: **SQLite**, **PostgreSQL**, **MySQL** and **MariaDB**. SQL Server and Oracle follow, one at a time.
+Supported so far: **SQLite**, **PostgreSQL**, **MySQL**, **MariaDB** and **SQL Server**. Oracle follows.
 
 ## Sync types
 
@@ -336,3 +336,133 @@ the database** when it is empty. Use one `DB_META_SCHEMA` database per target da
   a few steps. Devices that sync meanwhile load the table again afterwards.
 - A migration that drops and recreates a table loses its triggers: change tracking shows **Triggers
   missing**; **Repair** it. `ALTER TABLE` keeps them.
+
+## SQL Server
+
+SQL Server 2016 or newer, Azure SQL Database and Azure SQL Managed Instance; sign-in with a SQL
+Server login (user name and password).
+
+```env
+DB_TYPE=mssql            # or sqlserver: the same
+DB_HOST=db.example.lan   # a named instance: db.example.lan\SQLEXPRESS
+#DB_PORT=1433            # with a named instance and no DB_PORT, SQL Server Browser tells the port
+DB_NAME=erp
+DB_USER=sync_link
+DB_PASSWORD=...
+#DB_SSL=off              # on: encrypted, the server's certificate is verified; no-verify: encrypted, any certificate
+#DB_META_SCHEMA=sync_link
+```
+
+or the whole connection as one URL, `DB_URL=mssql://sync_link:...@db.example.lan:1433/erp`, or as an
+ADO.NET connection string: `DB_URL=Server=db.example.lan,1433;Database=erp;User Id=sync_link;Password=...;Encrypt=true`.
+
+Azure SQL requires encryption: `DB_SSL=on`. A server with a self-signed certificate (the default
+of a fresh installation) needs `DB_SSL=no-verify` when it forces encryption.
+
+The tables of every schema of the database are shown (`dbo.customers`, `sales.orders`), except
+sync-link's own schema, temporal history tables and `sysdiagrams`.
+
+### The database user
+
+Give sync-link a login of its own. It needs:
+
+- `SELECT` on the synchronized tables (and on tables their row filters read); `INSERT`, `UPDATE`,
+  `DELETE` on the tables devices write to;
+- for change tracking: `ALTER` on the tracked tables (to create their triggers), and `CREATE TABLE`
+  and `CREATE SCHEMA` in the database, so sync-link can create its schema (`DB_META_SCHEMA`, default
+  `sync_link`), which it then owns. Or create the schema yourself and make the user its owner
+  (`ALTER AUTHORIZATION ON SCHEMA::sync_link TO sync_link`) instead of granting `CREATE SCHEMA`.
+
+```sql
+CREATE LOGIN sync_link WITH PASSWORD = '...';
+USE erp;
+CREATE USER sync_link FOR LOGIN sync_link;
+GRANT SELECT, INSERT, UPDATE, DELETE, ALTER ON SCHEMA::dbo TO sync_link;
+GRANT CREATE TABLE, CREATE SCHEMA TO sync_link;
+```
+
+The other applications' users need no rights on sync-link's schema:
+
+- when the tracked tables and sync-link's schema have the same owner (`dbo`: install change tracking
+  as a member of `db_owner`, then sync-link creates its schema for `dbo`), the triggers reach
+  sync-link's tables through ownership chaining;
+- otherwise the triggers run as the user who installed them (`WITH EXECUTE AS SELF`). **Do not drop
+  that user while tracking is installed**: SQL Server would then refuse every write to the tracked
+  tables. Remove the tracking first.
+
+| Native type | Sync type |
+|---|---|
+| `bit` | `bool` |
+| `tinyint`, `smallint`, `int` | `int32` |
+| `bigint` | `int64` |
+| `decimal(p,s)`, `numeric(p,s)` | `decimal` |
+| `money`, `smallmoney` | `decimal(19,4)`, `decimal(10,4)` |
+| `real`, `float` | `float` |
+| `char(n)`, `varchar(n)`, `nchar(n)`, `nvarchar(n)`, `sysname` | `string(n)` |
+| `varchar(max)`, `nvarchar(max)`, `text`, `ntext`, `xml` | `text` |
+| `date` | `date` |
+| `datetime`, `datetime2`, `smalldatetime`, `datetimeoffset` | `datetime` |
+| `uniqueidentifier` | `guid` |
+| `binary`, `varbinary`, `image`, `rowversion` | `binary` |
+| `time`, `sql_variant`, `hierarchyid`, spatial types, ... | unsupported |
+
+`IDENTITY` columns, and columns with a default such as `NEWID()` or `NEWSEQUENTIALID()`, are assigned
+by the database. Computed columns are read-only. Decimals are read exactly, as text (`24.90`), and
+guids are sent as SQL Server writes them (upper case); keys from devices are compared the way the
+column's collation compares them (often case-insensitive). `datetimeoffset` values are sent in UTC
+(`2026-12-15T10:00:00Z`), the other date and time types as stored; date and time values from devices
+are written in UTC (a `datetimeoffset` column gets the offset `+00:00`).
+
+### Change tracking in SQL Server
+
+**Change tracking** creates these objects; nothing else in the database is changed:
+
+| Object | What it is |
+|---|---|
+| schema `sync_link` (`DB_META_SCHEMA`) | Holds everything below except the triggers. Created if missing; removed again by **Remove from the database** if sync-link created it and it is empty |
+| `_sl_meta` | Installation id, the version of these objects, how far recorded deletes were pruned |
+| `_sl_state` | The change counter |
+| `_sl_tables` | The tracked tables |
+| `_sl_log_seq`, `_sl_log_<table>` | What the triggers write: one row per changed row, not numbered yet |
+| `_sl_track_<table>` | One row per changed row of the table: its key, the number of its last change, deleted or not, origin, time |
+| trigger `_sl_trg_<table>` on the table | AFTER INSERT, UPDATE, DELETE (once per statement) |
+| `_sl_batches`, `_sl_keys` | Results of the devices' change batches and keys given to rows inserted with temporary keys |
+
+A table in a schema other than `dbo` has its schema in these names (`_sl_track_sales_orders`).
+SQL Server's own *Change Tracking* and *Change Data Capture* are not used and need not be enabled.
+
+- The triggers only append the changed keys to the table's log: they never wait for sync-link, and
+  writers of different rows never wait for each other there (the log takes row locks only, and its
+  numbers come from a sequence, so the applications' `@@IDENTITY` stays theirs). sync-link numbers the
+  logged changes in the order they become visible (it skips rows of running transactions), each time
+  before it reads changes, and moves them into the tracking table. So a device never misses a change
+  of a long transaction that commits after newer ones.
+- **Snapshot isolation is recommended.** Where the database allows it (`ALLOW_SNAPSHOT_ISOLATION ON`),
+  sync-link reads changes in a snapshot and never waits for other transactions. Without it, reading
+  a row that a running transaction changed waits for that transaction (at most 10 seconds; then the
+  device retries later). sync-link never changes this setting: it is the database administrator's
+  decision (`ALTER DATABASE erp SET ALLOW_SNAPSHOT_ISOLATION ON`).
+- **`TRUNCATE TABLE` runs no triggers**, and neither do bulk loads (`bcp`, `BULK INSERT`,
+  `SqlBulkCopy`) unless they ask for them (`FIRE_TRIGGERS`): devices do not see those rows change.
+  After truncating or bulk loading a tracked table, **Repair** it in change tracking: devices load it again.
+- **Applications whose `INSERT`/`UPDATE` use an `OUTPUT` clause without `INTO`** (Entity Framework
+  Core 7 and newer does this when saving) fail on tables with triggers: SQL Server refuses that
+  combination. Tell such applications that the table has a trigger (Entity Framework Core:
+  `ToTable(t => t.HasTrigger("_sl_trg_customers"))`) before tracking it.
+- sync-link's own writes carry the device they came from in the session context
+  (`SESSION_CONTEXT(N'sync_link_origin')`) of its own connection, set for the time of its
+  transaction only.
+- Rows that sync-link changes for a device are locked (`UPDLOCK`) from reading them to the end of
+  the batch. A batch waits at most 10 seconds for rows other transactions hold; then the device
+  retries later. A change that an application's trigger refuses (`THROW`, `RAISERROR` and
+  `ROLLBACK`) ends SQL Server's transaction: sync-link then applies the batch again without that
+  change, which the device gets back as refused.
+- Row filters and queries of the admin (previews, the user source) run in a transaction that is
+  always rolled back, and may run 30 seconds at most. A row filter is one expression: it may not
+  contain `;`, variables (`@x`) or unbalanced parentheses; its variables are bound as parameters.
+- Installing, repairing and removing tracking each run in one transaction.
+- A migration that drops and recreates a table loses its trigger: change tracking shows **Triggers
+  missing**; **Repair** it. `ALTER TABLE` keeps it. A disabled trigger (`DISABLE TRIGGER`) is shown as
+  **Triggers missing** too.
+- Dates written by `DEFAULT SYSDATETIME()` or `GETDATE()` in rows that devices insert are the
+  server's local time, as for every other writer.

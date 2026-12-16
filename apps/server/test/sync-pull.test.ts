@@ -367,5 +367,5 @@ describe('getting data: randomized', () => {
       await d.sync();
       await w.expectInSync(d);
     }
-  }, 30_000);
+  }, 120_000); // thousands of round trips: about a minute against a database server over a slow link
 });

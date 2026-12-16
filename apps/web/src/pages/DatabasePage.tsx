@@ -49,6 +49,8 @@ function typeLabel(t: TFunction, type: NonNullable<DatabaseStatus['type']>): str
       return t('database.types.postgres');
     case 'mysql':
       return t('database.types.mysql');
+    case 'mssql':
+      return t('database.types.mssql');
   }
 }
 

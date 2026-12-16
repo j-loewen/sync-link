@@ -324,7 +324,8 @@ order they were made, and sends it in batches.
   its response has been stored: the server applies each batch once and answers a repeated one with
   the results of then (`replayed: true`) and the rows as they are now.
 - `clientTime`: the device's clock when sending. The server moves `changedAt` by the difference to
-  its own clock, so "last change wins" compares times of one clock.
+  its own clock, so "last change wins" compares times of one clock (the times the database recorded are
+  moved onto that clock as well: a database server's clock may be off).
 
 ```json
 {

@@ -15,7 +15,8 @@ npm run dev                       # admin API :3000 + sync API :3001 (tsx watch)
 npm test                          # all tests (vitest, in-memory config DB, SQLite target DB)
 TEST_DB=postgres TEST_DB_HOST=<host> npm test   # + PostgreSQL adapter tests, server sync tests on PostgreSQL
 TEST_DB=mysql TEST_DB_HOST=<host> [TEST_DB_PORT=3307] npm test   # the same on MySQL (MariaDB on 3307)
-                                  # (docker-compose.dev-dbs.yml --profile pg|mysql|mariadb on the Docker host; docs/development.md)
+TEST_DB=mssql TEST_DB_HOST=<host> npm test   # the same on SQL Server
+                                  # (docker-compose.dev-dbs.yml --profile pg|mysql|mariadb|mssql on the Docker host; docs/development.md)
 npm run typecheck                 # all workspaces; run before calling work done
 npm run build                     # web + server bundle (apps/server/dist)
 npm run db:generate -w @sync-link/server -- --name <what-changed>
@@ -44,7 +45,7 @@ packages/core/     pure sync logic shared by server and TS clients: column modes
                    filter parsing, profile validation, publishing (buildPublishedSchema), schema diff/apply,
                    wire values (toWire/fromWire), merge (3-way per column, policies, value checks)
 packages/dialects/ one adapter per target database type behind the `Dialect` interface (types.ts):
-                   sqlite/, postgres/, mysql/ (MySQL + MariaDB) (each: tracking.ts = change tracking, write.ts = write sessions for pushes).
+                   sqlite/, postgres/, mysql/ (MySQL + MariaDB), mssql/ (SQL Server) (each: tracking.ts = change tracking, write.ts = write sessions for pushes).
                    test/targets.ts = a fresh sample database per test (samples/sample*.sql) and SQL "as
                    another application"; the server tests use it too (TEST_DB selects the database)
 clients/core/      @sync-link/client-core: SyncClient (the client contract, storage-agnostic), ClientStore
@@ -83,10 +84,17 @@ samples/           sample.sql: sample business database (`npm run sample-db` cre
   order (`assignVersions`, SKIP LOCKED) before reading; origin is a transaction-local `set_config`;
   trigger functions are SECURITY DEFINER. MySQL: triggers only append to a per-table log (auto-increment
   key); sync-link numbers committed log rows (READ COMMITTED) into the tracking table; origin is a user
-  variable set for sync-link's transaction. The tracking tests of each dialect check this; keep them passing.
+  variable set for sync-link's transaction. SQL Server: one statement-level trigger appends keys to a per-table
+  log (sequence default, not IDENTITY: the applications' @@IDENTITY stays theirs); sync-link numbers committed
+  log rows (READPAST) into the tracking table; origin is SESSION_CONTEXT for sync-link's transaction; an
+  application trigger that dooms the transaction makes the session rerun without that change (TransactionLost).
+  The tracking tests of each dialect check this; keep them passing.
 - **Versions follow visibility.** A device that read changes up to version n must never meet a
   change with a smaller version later (a long transaction committing after newer ones). Every
   dialect must guarantee it; the PostgreSQL tracking tests show how it is tested.
+- **Change times are on sync-link's clock.** Triggers stamp changes with the database server's clock;
+  adapters of database servers report them through `DbClock` (`packages/dialects/src/clock.ts`), which
+  measures the offset, because LastWriteWins compares them with device times corrected to the server.
 - **Filter variables (`{{user.x}}`) are always bound as parameters**, never concatenated into SQL:
   core's `parseFilter` splits a filter into SQL pieces + variables; dialects join them with placeholders.
 - **A device must be able to continue after any interruption.** The server keeps no per-device progress;

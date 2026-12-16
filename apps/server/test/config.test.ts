@@ -24,7 +24,7 @@ describe('config', () => {
   it('reads the target database settings, and keeps their mistakes as a readable error', () => {
     expect(loadConfig({}).targetDb).toBeUndefined();
     expect(loadConfig({ DB_TYPE: 'sqlite' }).targetDb).toEqual({ invalid: expect.stringMatching(/DB_FILE/) });
-    expect(loadConfig({ DB_TYPE: 'oracle' }).targetDb).toEqual({ invalid: expect.stringMatching(/sqlite, postgres, mysql/) });
+    expect(loadConfig({ DB_TYPE: 'oracle' }).targetDb).toEqual({ invalid: expect.stringMatching(/sqlite, postgres, mysql, mssql/) });
     expect(loadConfig({ DB_TYPE: 'PostgreSQL', DB_HOST: 'db', DB_NAME: 'erp', DB_USER: 'sync', DB_PASSWORD: 'secret' }).targetDb).toEqual({
       type: 'postgres',
       url: null,
@@ -56,6 +56,21 @@ describe('config', () => {
       metaSchema: 'sync_link',
     });
     expect(loadConfig({ DB_TYPE: 'mariadb', DB_HOST: 'db' }).targetDb).toEqual({ invalid: 'DB_TYPE is mariadb, but DB_NAME (the database) is not set.' });
+  });
+
+  it('reads SQL Server settings, with named instances', () => {
+    const mssql = { type: 'mssql', url: null, host: 'db', port: 1433, instance: null, database: 'erp', user: 'sa', password: '', ssl: 'off', metaSchema: 'sync_link' };
+    expect(loadConfig({ DB_TYPE: 'mssql', DB_HOST: 'db', DB_NAME: 'erp' }).targetDb).toEqual(mssql);
+    // The instance's port comes from SQL Server Browser, unless DB_PORT names it.
+    expect(loadConfig({ DB_TYPE: 'SqlServer', DB_HOST: 'db\\SQLEXPRESS', DB_NAME: 'erp', DB_SSL: 'no-verify' }).targetDb).toEqual({
+      ...mssql,
+      port: null,
+      instance: 'SQLEXPRESS',
+      ssl: 'no-verify',
+    });
+    expect(loadConfig({ DB_TYPE: 'mssql', DB_HOST: 'db\\SQLEXPRESS', DB_PORT: '1500', DB_NAME: 'erp' }).targetDb).toMatchObject({ host: 'db', port: 1500, instance: 'SQLEXPRESS' });
+    expect(loadConfig({ DB_TYPE: 'mssql', DB_URL: 'Server=db;Database=erp;User Id=sync;Password=x' }).targetDb).toMatchObject({ url: 'Server=db;Database=erp;User Id=sync;Password=x' });
+    expect(loadConfig({ DB_TYPE: 'mssql', DB_HOST: 'db' }).targetDb).toEqual({ invalid: 'DB_TYPE is mssql, but DB_NAME (the database) is not set.' });
   });
 
   it('refuses a port that is not a number', () => {

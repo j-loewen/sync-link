@@ -32,8 +32,30 @@ export interface MysqlSettings {
   metaSchema: string | null;
 }
 
+/** Connection settings of a SQL Server (or Azure SQL) target database; SQL Server sign-in only. */
+export interface MssqlSettings {
+  type: 'mssql';
+  /**
+   * DB_URL: mssql://user:password@host:port/database, or an ADO.NET connection string
+   * (Server=...;Database=...;User Id=...;Password=...); when set, the other connection fields are not used.
+   */
+  url: string | null;
+  host: string;
+  /** Null: the instance's port (SQL Server Browser) or 1433. */
+  port: number | null;
+  /** Named instance (DB_HOST host\instance); null: the default instance. */
+  instance: string | null;
+  database: string;
+  user: string;
+  password: string;
+  /** DB_SSL: off, on (encrypted, the server's certificate is verified), no-verify (encrypted, any certificate). */
+  ssl: 'off' | 'on' | 'no-verify';
+  /** DB_META_SCHEMA: the schema of sync-link's own `_sl_*` objects (created if missing). */
+  metaSchema: string;
+}
+
 /** Connection settings of the target database, from DB_* environment variables. */
-export type DialectSettings = { type: 'sqlite'; file: string } | PostgresSettings | MysqlSettings;
+export type DialectSettings = { type: 'sqlite'; file: string } | PostgresSettings | MysqlSettings | MssqlSettings;
 
 /** A problem with the target database that the admin can fix; `message` says how. */
 export class DialectError extends Error {
@@ -56,7 +78,8 @@ export class DialectError extends Error {
 export interface TableRef {
   /**
    * Null where the database has no schemas (SQLite); for PostgreSQL null means the connection's
-   * current schema. MySQL: the connected database's tables, always null.
+   * current schema, for SQL Server the user's default schema. MySQL: the connected database's
+   * tables, always null.
    */
   schema: string | null;
   name: string;

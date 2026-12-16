@@ -111,7 +111,8 @@ For each table of a profile:
   its own; the table's policy also decides when a device deletes a row the server changed meanwhile.
   Changes of different columns of a row are never a conflict: both are kept. *Last change wins*
   compares the device's time of the change (corrected to the server's clock) with the row's last
-  recorded change on the server.
+  recorded change on the server (recorded by the database's triggers with the database server's
+  clock; sync-link measures how far that clock is off and corrects it too).
 - **Row filter**: an SQL condition without `WHERE`, for example `region_id = {{user.region_id}}`.
   Variables are filled in per user and device and are always passed as parameters, never pasted into
   the SQL, so write them without quotes (`name = {{user.username}}`, not `'{{user.username}}'`).

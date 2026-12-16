@@ -3,12 +3,14 @@
 #   docker compose -f docker-compose.dev-dbs.yml --profile pg up -d        (PostgreSQL, port 5432)
 #   docker compose -f docker-compose.dev-dbs.yml --profile mysql up -d     (MySQL, port 3306)
 #   docker compose -f docker-compose.dev-dbs.yml --profile mariadb up -d   (MariaDB, port 3307)
+#   docker compose -f docker-compose.dev-dbs.yml --profile mssql up -d     (SQL Server, port 1433)
 #
 # then, on the development machine (see docs/development.md):
 #
 #   TEST_DB=postgres TEST_DB_HOST=<docker host> npm test
 #   TEST_DB=mysql TEST_DB_HOST=<docker host> npm test                      (MySQL)
 #   TEST_DB=mysql TEST_DB_HOST=<docker host> TEST_DB_PORT=3307 npm test    (MariaDB)
+#   TEST_DB=mssql TEST_DB_HOST=<docker host> npm test                      (SQL Server)
 #
 # Development databases only: the passwords below are not secrets. Don't expose these ports to
 # the internet.
@@ -61,7 +63,46 @@ services:
       - ./samples/sample.mysql.sql:/docker-entrypoint-initdb.d/sample.sql:ro
       - mariadb-data:/var/lib/mysql
 
+  mssql:
+    profiles: [mssql]
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: sync-link-dev-mssql
+    restart: unless-stopped
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      # SQL Server refuses simpler passwords (three of: upper case, lower case, digits, symbols).
+      MSSQL_SA_PASSWORD: Sync-link-dev1
+    ports:
+      - "${MSSQL_HOST_PORT:-1433}:1433"
+    volumes:
+      - mssql-data:/var/opt/mssql
+
+  # SQL Server has no init scripts: this one-off container creates the database "sample" from
+  # samples/sample.mssql.sql once the server answers (unless it exists already), then exits.
+  mssql-sample:
+    profiles: [mssql]
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    depends_on: [mssql]
+    restart: "no"
+    volumes:
+      - ./samples/sample.mssql.sql:/sample.sql:ro
+    entrypoint:
+      - /bin/bash
+      - -c
+      - |
+        # -I: QUOTED_IDENTIFIER ON (sqlcmd turns it off; the computed column needs it).
+        q() { /opt/mssql-tools18/bin/sqlcmd -C -b -I -S mssql -U sa -P Sync-link-dev1 "$$@"; }
+        for i in $$(seq 1 90); do q -Q "SELECT 1" > /dev/null 2>&1 && break; sleep 2; done
+        # Loaded completely: work_order_lines (needs -I) exists. Otherwise (re)create it.
+        if [ "$$(q -h -1 -W -Q "SET NOCOUNT ON; SELECT CASE WHEN OBJECT_ID('sample.dbo.work_order_lines') IS NULL THEN 0 ELSE 1 END")" = "1" ]; then
+          echo "sample database exists"; exit 0
+        fi
+        q -Q "DROP DATABASE IF EXISTS sample; CREATE DATABASE sample" && q -d sample -i /sample.sql && echo "sample database created" && exit 0
+        q -Q "DROP DATABASE IF EXISTS sample"; echo "loading the sample database failed"; exit 1
+
 volumes:
   postgres-data:
   mysql-data:
   mariadb-data:
+  mssql-data:

@@ -19,6 +19,7 @@ import {
 import { explain, isSqlError, Params, query, quote, tableName } from './sql';
 import * as tracking from './tracking';
 import { postgresLogicalType } from './types';
+import { DbClock } from '../clock';
 import { prepareSessions, runSession } from './write';
 
 /** How long the admin's queries (previews, filter checks, the user source) may run. */
@@ -88,6 +89,8 @@ export class PostgresDialect implements Dialect {
   private readonly meta: tracking.Meta;
   private readonly user: string;
   private sessionsReady = false;
+  /** The database server's clock: change times are reported on sync-link's. */
+  private readonly clock = new DbClock(() => this.use(async (db) => Number((await db.query<{ t: string }>('SELECT (extract(epoch FROM clock_timestamp()) * 1000)::text AS t')).rows[0]?.t)));
 
   constructor(private readonly settings: PostgresSettings) {
     this.meta = { schema: settings.metaSchema };
@@ -128,6 +131,7 @@ export class PostgresDialect implements Dialect {
       await pool.end().catch(() => undefined);
       throw this.explain(err);
     }
+    await this.clock.measure().catch(() => undefined);
   }
 
   private explain(err: unknown): DialectError {
@@ -365,12 +369,13 @@ export class PostgresDialect implements Dialect {
   }
 
   async session<T>(origin: string | null, work: (session: WriteSession) => Promise<T>): Promise<T> {
+    await this.clock.refresh();
     return this.use(async (db) => {
       if (!this.sessionsReady) {
         await prepareSessions(db, this.meta, (err) => this.explain(err));
         this.sessionsReady = true;
       }
-      return runSession(db, this.meta, origin, work, (err) => this.explain(err));
+      return runSession(db, this.meta, origin, (session) => work(this.clock.session(session)), (err) => this.explain(err));
     });
   }
 
@@ -379,7 +384,8 @@ export class PostgresDialect implements Dialect {
   }
 
   async trackingStatus(): Promise<TrackingInfo> {
-    return this.use((db) => tracking.trackingStatus(db, this.meta));
+    await this.clock.refresh();
+    return this.clock.status(await this.use((db) => tracking.trackingStatus(db, this.meta)));
   }
 
   async installTracking(table: TableRef): Promise<void> {

@@ -3,7 +3,7 @@
 Keeps a server database and the local databases of offline-capable apps in sync.
 
 - **Server** (this repository, one Docker container): connects to your database (SQLite, PostgreSQL,
-  MySQL or MariaDB so far; SQL Server and Oracle follow), tracks its changes,
+  MySQL, MariaDB or SQL Server so far; Oracle follows), tracks its changes,
   hands each device the tables, columns and rows it is allowed to have, takes the device's offline
   changes back and resolves conflicts.
 - **Admin web UI** (port 3000 in the container): sign in as admin, design what is synchronized to whom.
