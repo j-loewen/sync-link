@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>netstandard2.0;net8.0</TargetFrameworks>
+    <RootNamespace>SyncLink.Client.Sqlite</RootNamespace>
+    <PackageId>SyncLink.Client.Sqlite</PackageId>
+    <Description>sync-link client store in a SQLite file (Microsoft.Data.Sqlite).</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\SyncLink.Client\SyncLink.Client.csproj" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.11" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- net48 runs the netstandard2.0 build of the libraries (on Windows: elsewhere there is no .NET Framework). -->
+    <TargetFrameworks>net8.0</TargetFrameworks>
+    <TargetFrameworks Condition="'$(OS)' == 'Windows_NT'">net8.0;net48</TargetFrameworks>
+    <IsPackable>false</IsPackable>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\SyncLink.Client\SyncLink.Client.csproj" />
+    <ProjectReference Include="..\..\src\SyncLink.Client.Sqlite\SyncLink.Client.Sqlite.csproj" />
+    <ProjectReference Include="..\..\src\SyncLink.Client.SqlServer\SyncLink.Client.SqlServer.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- No shadow copies on .NET Framework: they would leave the native e_sqlite3.dll behind. -->
+    <None Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\..\packages\protocol\fixtures\*.json" Link="fixtures\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

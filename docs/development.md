@@ -10,6 +10,7 @@ npm run dev          # admin API http://localhost:3000, sync API http://localhos
 npm test
 npm run typecheck
 npm run build        # production bundle in apps/server/dist (server + admin UI in dist/public)
+npm run test:dotnet  # the .NET client (clients/dotnet): needs the .NET SDK 8+ (on Windows also net48)
 ```
 
 ## A target database for development

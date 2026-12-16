@@ -9,7 +9,8 @@ Keeps a server database and the local databases of offline-capable apps in sync.
 - **Admin web UI** (port 3000 in the container): sign in as admin, design what is synchronized to whom.
 - **Sync API** (port 3001 in the container): used by the client libraries only.
 - **Client libraries** (`clients/`): small libraries for apps, one per platform and local database;
-  so far TypeScript with SQLite for Node, and a Cordova plugin ([docs/clients.md](docs/clients.md)).
+  TypeScript with SQLite for Node, a Cordova plugin, and .NET with SQLite or SQL Server
+  ([docs/clients.md](docs/clients.md)).
 
 Status: early development — see [docs/roadmap.md](docs/roadmap.md).
 

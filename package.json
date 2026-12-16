@@ -13,6 +13,7 @@
     "dev:web": "npm run dev -w @sync-link/web",
     "build": "npm run build -w @sync-link/web && npm run build -w @sync-link/server",
     "test": "npm run test --workspaces --if-present",
+    "test:dotnet": "npm run build -w @sync-link/server && dotnet test clients/dotnet/SyncLink.sln",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "sample-db": "node scripts/create-sample-db.mjs",
     "demo": "tsx clients/demo-cli/src/main.ts"

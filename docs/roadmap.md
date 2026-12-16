@@ -196,8 +196,11 @@ last_seen, blocked) · profiles (draft JSON) · profile_versions (immutable publ
      plugin (`clients/cordova/plugin`: `window.syncLink`, one bundled file without the API schemas). Tested with
      the plugin's own JavaScript on a fake native side, in the end-to-end suite. The sync port answers CORS
      (`SYNC_CORS_ORIGINS`) for WebView origins; client ids fall back to `getRandomValues` outside secure contexts.
-   - 16b .NET core + SQLite / MSSQL libraries (netstandard2.0 + net8.0; a port that follows `docs/protocol.md`
-     and is checked against the shared JSON fixtures).
+   - 16b ✅ .NET: `SyncLink.Client` (`clients/dotnet`, netstandard2.0 + net8.0: a C# port of the client with
+     `MemoryStore`, the ADO.NET base `DbStore`), `SyncLink.Client.Sqlite` (Microsoft.Data.Sqlite) and
+     `SyncLink.Client.SqlServer` (any SQL Server by connection string; datetime kept as text, decimals by value).
+     xUnit on net8.0 and net48: the shared fixtures (new: `wire-values.json`, also checked by core), the
+     stores, and the end-to-end cases against the built server (`npm run test:dotnet`).
 
 ## Verification
 - Every milestone: `npm run typecheck` and `npm test` (vitest; config DB in memory, SQLite target DB in a temp file).

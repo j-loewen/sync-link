@@ -11,6 +11,7 @@ records each change in an **outbox** and sends it with the next sync. Everything
 | `@sync-link/client-node-sqlite` (`clients/node-sqlite`) | `SqliteStore`: the local database is a SQLite file (Node, Electron), through `better-sqlite3`. |
 | `@sync-link/client-cordova` (`clients/cordova`) | `CordovaSqliteStore`: the local database is SQLite through the Cordova plugin cordova-sqlite-storage; and a Cordova plugin with everything in one file (`window.syncLink`) ([below](#cordova)). |
 | `@sync-link/demo-cli` (`clients/demo-cli`) | A command-line app on top of both, to try sync-link ([below](#demo-cli)). |
+| `SyncLink.Client` (`clients/dotnet`) | The client in C# for .NET (netstandard2.0 and net8.0), with `MemoryStore`; `SyncLink.Client.Sqlite` (`SqliteStore`, Microsoft.Data.Sqlite) and `SyncLink.Client.SqlServer` (`SqlServerStore`, any SQL Server by connection string) ([below](#net)). |
 
 ## Using the TypeScript client
 
@@ -167,6 +168,67 @@ app opened.
 - Every statement is one call to the native side, so loading tens of thousands of rows takes
   seconds on a phone.
 
+## .NET
+
+`clients/dotnet` is the same client in C#: `SyncLink.Client` (netstandard2.0 and net8.0, so .NET
+Framework 4.6.2+, .NET 6+, MAUI, Xamarin) and two stores, each its own library. Build them with
+`dotnet build clients/dotnet/SyncLink.sln` and reference the projects (or `dotnet pack` them).
+
+| Library | Store | Local database |
+|---|---|---|
+| `SyncLink.Client` | `MemoryStore` | none (tests) |
+| `SyncLink.Client.Sqlite` | `SqliteStore` | a SQLite file, through Microsoft.Data.Sqlite |
+| `SyncLink.Client.SqlServer` | `SqlServerStore` | any SQL Server 2016+ (LocalDB, Express, a server), by connection string |
+
+```csharp
+using SyncLink.Client;
+using SyncLink.Client.Sqlite;
+
+var store = new SqliteStore("Data Source=sync.db");
+// or: new SqlServerStore("Server=(localdb)\\MSSQLLocalDB;Database=FieldApp;Integrated Security=true", schema: "sync")
+var client = await SyncClient.OpenAsync(new SyncClientOptions
+{
+    Store = store,
+    Transport = new HttpTransport("https://sync.example.com"),
+    DeviceName = Environment.MachineName,
+    Platform = "windows",
+});
+if (await client.AccountAsync() == null) await client.LoginAsync("anna", password);
+client.StartLive("https://sync.example.com");
+using var subscription = client.Subscribe(e =>
+{
+    if (e is SyncedEvent synced && synced.Report.ChangedTables.Count > 0) { /* refresh, on the UI thread */ }
+});
+
+var names = await store.UseConnectionAsync(async connection => { /* SELECT name FROM customers ... */ });
+var row = await client.InsertAsync("customers", new { name = "Corner Shop", region_id = 1 });   // row["id"] is -1 until sent
+await client.UpdateAsync("work_orders", new { id = orderId }, new { status = "done", updated_at = DateTime.Now });
+var report = await client.SyncAsync();
+```
+
+- The API follows the TypeScript client, with `Async` names: `LoginAsync`, `SyncAsync`, `InsertAsync`,
+  `UpdateAsync`, `DeleteAsync`, `GetAsync`, `RowsAsync`, `PendingChangesAsync`, `StartLive`/`StopLive`,
+  `Subscribe` (returns an `IDisposable`). Errors are `SyncException` (`Code`, `SignedOut`, `Stopped`,
+  `Temporary`) and `LocalWriteException` (a write the device may not make, refused before anything is stored).
+- **Values in:** anonymous objects or dictionaries, with .NET types: `Guid`, `DateTime`, `DateTimeOffset`,
+  `DateOnly`, `decimal`, `byte[]`, numbers, enums (as numbers). **Values out:** a `WireRow` of wire values
+  (string, long, double, bool, null); `row.Get<Guid>("id")`, `row.Get<decimal>("price")` or
+  `row.Get<DateTime>("scheduled_on")` convert them.
+- **Reading tables:** they are ordinary tables with the device names. Query them through
+  `store.UseConnectionAsync(...)`, which waits while a sync step runs, or with a connection of your own
+  (SQLite: the store switches a file to WAL, so readers do not wait; SQL Server: reads wait for the locks of
+  a sync step, which are short).
+- **SQL Server types:** string(n) `nvarchar(n)`, int32 `int`, int64 `bigint`, float `float`, bool `bit`,
+  decimal(p,s) `decimal(p,s)` (without a precision: `nvarchar(100)`), date `date`, guid `uniqueidentifier`,
+  binary `varbinary`; datetime is `nvarchar(40)` with the text the server sent (exact, offset kept). The
+  tables go into `schema` (`dbo` by default; created when missing). Decimals come back in canonical
+  form (`24.9` for 24.90); the server compares decimals by value.
+- **SQLite types:** as in the Node store (INTEGER, REAL, BLOB, TEXT).
+- Events are raised on the thread the sync runs on (a thread-pool thread): move to the UI thread yourself.
+  The library uses `ConfigureAwait(false)` throughout, so a UI thread that waits for it does not deadlock.
+- Other databases: subclass `DbStore` (`SyncLink.Client.Data`, ADO.NET: quoting, types, upsert, renames),
+  or implement `IClientStore` like `MemoryStore`.
+
 ## What the client stores
 
 | Where | What |
@@ -196,5 +258,11 @@ hold across `await`. The sync logic (bases, unsent columns, temporary keys) stay
   interrupted loads, a new profile version with renames, a revoked token, another user; live
   notifications over a real WebSocket (reconnect, sync on announcements, blocked, revoked); the demo CLI.
 
+- `clients/dotnet/tests` (`npm run test:dotnet`: builds the server, then `dotnet test` on net8.0 and
+  net48): the shared fixtures (`schema-ops.json`, `wire-values.json`), every store with every type and
+  schema operation, and the end-to-end cases above against the real server (`node apps/server/dist` on
+  free ports with a fresh SQLite sample database), with each store. `TEST_DB=mssql TEST_DB_HOST=<host>`
+  adds `SqlServerStore` (one database `sl_dotnet_*` per run; a later run drops those older than an hour).
+
 A client library in another language follows [protocol.md](protocol.md) and is checked against
-`packages/protocol/fixtures/*.json`.
+`packages/protocol/fixtures/*.json` (`wire-values.json`: which values fit each logical type).

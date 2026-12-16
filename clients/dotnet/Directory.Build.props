@@ -1,0 +1,15 @@
+<Project>
+  <!-- Shared settings of the sync-link .NET client libraries (docs/clients.md, ".NET"). -->
+  <PropertyGroup>
+    <LangVersion>12</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <Version>0.1.0</Version>
+    <Authors>sync-link</Authors>
+    <Description>Offline-first sync of a local database with a sync-link server.</Description>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- Missing XML comments are not errors. -->
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+</Project>

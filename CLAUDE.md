@@ -24,6 +24,8 @@ npm run db:generate -w @sync-link/server -- --name <what-changed>
 npm run sample-db                 # creates apps/server/data/sample.db (samples/sample.sql)
 npm run demo -- <command>         # demo client (clients/demo-cli): login <sync url> <user>, sync, watch, rows, ...
 npm run build -w @sync-link/client-cordova   # the Cordova plugin's JavaScript (clients/cordova/plugin/www)
+npm run test:dotnet               # builds the server, then dotnet test clients/dotnet (net8.0 + net48; .NET SDK 8+)
+TEST_DB=mssql TEST_DB_HOST=<host> npm run test:dotnet   # + the .NET SqlServerStore
 ```
 
 ## Layout
@@ -57,6 +59,9 @@ clients/core/      @sync-link/client-core: SyncClient (the client contract, stor
                    built by `npm run build -w @sync-link/client-cordova`), test/fake-plugin.ts (the plugin's JS
                    on better-sqlite3).
                    apps/server/test/client-e2e.test.ts runs the client against the server (docs/clients.md)
+clients/dotnet/    the client in C# (SyncLink.sln): src/SyncLink.Client (SyncClient, MemoryStore, DbStore = ADO.NET
+                   base), src/SyncLink.Client.Sqlite, src/SyncLink.Client.SqlServer; tests/ (xUnit: fixtures, stores,
+                   EndToEndTests against node apps/server/dist via ServerWorld.cs)
 samples/           sample.sql: sample business database (`npm run sample-db` creates it)
 ```
 
@@ -110,9 +115,11 @@ samples/           sample.sql: sample business database (`npm run sample-db` cre
   what makes a device load a table again is the table hash (`services/sync.ts`): anything that changes
   which rows or values a device holds must change the hash. Follow the client contract in docs/protocol.md.
   Recorded deletes are pruned only up to `_sl_meta.pruned_version`; a cursor below it means a full reload.
-- **The client contract lives in two places**: `clients/core` (the real client) and
-  `apps/server/test/fake-device.ts` (the server tests' device). A protocol change updates both and
-  docs/protocol.md; `client-e2e.test.ts` must keep passing with every store.
+- **The client contract lives in three places**: `clients/core` (the real client), its C# port
+  `clients/dotnet/src/SyncLink.Client` and `apps/server/test/fake-device.ts` (the server tests' device). A
+  protocol change updates all three and docs/protocol.md; `client-e2e.test.ts` and the .NET `EndToEndTests`
+  must keep passing with every store. Rules both clients check (value types, schema ops) go in
+  `packages/protocol/fixtures`, which both test suites read.
 - **A pushed change's result carries the row as the device must hold it**: whatever the server did
   (conflicts, read-only columns, defaults), the device converges without pulling its own changes.
   A batch is applied once (`_sl_batches`, same transaction); permissions always come from the latest

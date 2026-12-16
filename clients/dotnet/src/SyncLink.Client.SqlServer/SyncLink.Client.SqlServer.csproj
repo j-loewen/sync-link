@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>netstandard2.0;net8.0</TargetFrameworks>
+    <RootNamespace>SyncLink.Client.SqlServer</RootNamespace>
+    <PackageId>SyncLink.Client.SqlServer</PackageId>
+    <Description>sync-link client store in a SQL Server database (Microsoft.Data.SqlClient).</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\SyncLink.Client\SyncLink.Client.csproj" />
+    <PackageReference Include="Microsoft.Data.SqlClient" Version="5.2.2" />
+  </ItemGroup>
+</Project>
