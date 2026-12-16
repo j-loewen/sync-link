@@ -106,9 +106,10 @@
       "notConfigured": "Not configured"
     },
     "types": {
-      "sqlite": "SQLite"
+      "sqlite": "SQLite",
+      "postgres": "PostgreSQL"
     },
-    "notConfiguredHint": "No database is configured. Set DB_TYPE and its connection settings (for SQLite: DB_FILE) in .env and restart the container.",
+    "notConfiguredHint": "No database is configured. Set DB_TYPE and its connection settings (SQLite: DB_FILE; PostgreSQL: DB_HOST, DB_NAME, DB_USER, DB_PASSWORD) in .env and restart the container.",
     "type": "Type",
     "target": "Database",
     "version": "Version",

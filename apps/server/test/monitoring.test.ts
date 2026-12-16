@@ -16,7 +16,7 @@ describe('the sync log', () => {
     const d = await w.device('tablet-1');
     await d.sync();
     await d.sync(); // nothing new: a handshake, no snapshot, no pull entry
-    w.other.prepare(`UPDATE regions SET name = 'North!' WHERE id = 1`).run();
+    await w.other.run(`UPDATE regions SET name = 'North!' WHERE id = 1`);
     await d.sync();
     const customer = d.rows().customers![0]!;
     d.update('customers', customer, { name: 'From the tablet' });
@@ -90,7 +90,7 @@ describe('device status', () => {
 
     await d.http.post('/sync/v1/snapshot', { token: d.token, table: 'nope', limit: 10 });
     expect((await deviceList(w))[0]!.lastError).toMatchObject({ kind: 'snapshot', code: 'unknown_table', message: expect.stringContaining('nope') });
-    w.other.prepare(`UPDATE regions SET name = 'Changed' WHERE id = 1`).run();
+    await w.other.run(`UPDATE regions SET name = 'Changed' WHERE id = 1`);
     await d.sync();
     expect((await deviceList(w))[0]!.lastError).toBeNull();
 
@@ -133,10 +133,10 @@ describe('pruning recorded deletes', () => {
     const phone = await w.device('phone-1');
     await tablet.sync();
     await phone.sync();
-    w.other.prepare(`INSERT INTO products (sku, name, price, stock) VALUES ('TMP-1', 'Temporary', 1, 1), ('TMP-2', 'Temporary', 1, 1)`).run();
+    await w.other.run(`INSERT INTO products (sku, name, price, stock) VALUES ('TMP-1', 'Temporary', 1, 1), ('TMP-2', 'Temporary', 1, 1)`);
     await tablet.sync();
     await phone.sync();
-    w.other.prepare(`DELETE FROM products WHERE sku LIKE 'TMP-%'`).run();
+    await w.other.run(`DELETE FROM products WHERE sku LIKE 'TMP-%'`);
     const prune = async () => (await w.browser.post('/api/tracking/prune')).json() as PruneResult;
     const tracked = async () => ((await w.browser.get('/api/tracking')).json() as TrackingOverview).tables.find((t) => t.name === 'products')!;
     expect((await tracked()).deletedRows).toBe(2);
@@ -158,15 +158,15 @@ describe('pruning recorded deletes', () => {
     expect((await phone.http.post('/sync/v1/pull', { token: phone.token, cursor: phone.cursor, limit: 10 })).statusCode).toBe(409);
     const h = await phone.sync();
     expect(h.resnapshot).toEqual(['regions', 'customers', 'work_orders', 'products']);
-    w.expectInSync(phone);
-    w.expectInSync(tablet);
+    await w.expectInSync(phone);
+    await w.expectInSync(tablet);
     expect((await board(w)).lastPrune).toMatchObject({ ok: true, removed: 2 });
   });
 
   it('prunes everything when no device synchronizes', async () => {
     const w = await world();
-    w.other.prepare(`DELETE FROM work_order_lines`).run();
-    w.other.prepare(`DELETE FROM work_orders WHERE id NOT IN (SELECT id FROM work_orders LIMIT 1)`).run();
+    await w.other.run(`DELETE FROM work_order_lines`);
+    await w.other.run(`DELETE FROM work_orders WHERE id NOT IN (SELECT id FROM work_orders LIMIT 1)`);
     const version = await w.version();
     expect(await w.maintenance.pruneTracking()).toMatchObject({ ok: true, upTo: version, oldestDevice: null });
   });

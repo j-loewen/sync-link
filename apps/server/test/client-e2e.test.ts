@@ -61,7 +61,7 @@ describe.each(STORES)('client with the %s store', (_name, makeStore) => {
 
   /** The client holds exactly the rows (and values) the database has for it. */
   async function expectInSync(w: World, client: SyncClient) {
-    const { rows, columns } = w.expected();
+    const { rows, columns } = (await w.expected());
     for (const [name, expected] of Object.entries(rows)) {
       const t = client.schema.tables.find((s) => s.name === name)!;
       const actual = (await client.rows(name)).map((r) => Object.fromEntries(columns[name]!.map((c) => [c, r[c] ?? null])));
@@ -84,7 +84,7 @@ describe.each(STORES)('client with the %s store', (_name, makeStore) => {
     }
 
     // Another application writes; a customer moves to another region (leaves the device's rows).
-    w.other.exec(`UPDATE customers SET email = 'new@bakery.example' WHERE id = 1;
+    await w.other.exec(`UPDATE customers SET email = 'new@bakery.example' WHERE id = 1;
       INSERT INTO customers (name, region_id) VALUES ('Corner Shop', 1);
       UPDATE customers SET region_id = 2 WHERE id = 2;
       UPDATE products SET price = '19.99', stock = 3 WHERE sku = 'FLT-100';`);
@@ -123,16 +123,16 @@ describe.each(STORES)('client with the %s store', (_name, makeStore) => {
     expect(report.pushed).toBe(4);
     expect(report.outcomes).toEqual([]);
     expect(await client.pendingChanges()).toBe(0);
-    expect(w.other.prepare('SELECT id, name, phone FROM customers WHERE id = 4').get()).toEqual({ id: 4, name: 'Fresh', phone: '555' });
-    expect(w.other.prepare('SELECT customer_id FROM work_orders WHERE id = ?').get(id)).toEqual({ customer_id: 4 });
-    expect(w.other.prepare('SELECT quantity FROM work_order_lines WHERE work_order_id = ?').get(id)).toEqual({ quantity: 2 });
-    expect(w.other.prepare('SELECT count(*) AS n FROM work_orders WHERE id = ?').get(OVEN)).toEqual({ n: 0 });
+    expect(await w.other.get('SELECT id, name, phone FROM customers WHERE id = 4')).toEqual({ id: 4, name: 'Fresh', phone: '555' });
+    expect(await w.other.get('SELECT customer_id FROM work_orders WHERE id = ?', id)).toEqual({ customer_id: 4 });
+    expect(await w.other.get('SELECT quantity FROM work_order_lines WHERE work_order_id = ?', id)).toEqual({ quantity: 2 });
+    expect(await w.other.get('SELECT count(*) AS n FROM work_orders WHERE id = ?', OVEN)).toEqual({ n: 0 });
     await expectInSync(w, client);
 
     // The next temporary key is new: the server remembers -1.
     expect((await client.insert('customers', { name: 'Second', region_id: 1 })).id).toBe(-2);
     await client.sync();
-    expect(w.other.prepare("SELECT id FROM customers WHERE name = 'Second'").get()).toEqual({ id: 5 });
+    expect(await w.other.get("SELECT id FROM customers WHERE name = 'Second'")).toEqual({ id: 5 });
   });
 
   it('applies a batch once when its response is lost, and continues interrupted loads', async () => {
@@ -147,15 +147,15 @@ describe.each(STORES)('client with the %s store', (_name, makeStore) => {
     await client.update('customers', { id: 1 }, { email: 'twice@example.com' });
     net.fail('/sync/v1/push', 'response');
     await expect(client.sync()).rejects.toMatchObject({ code: 'offline', temporary: true });
-    expect(w.other.prepare("SELECT count(*) AS n FROM customers WHERE name = 'Once'").get()).toEqual({ n: 1 });
+    expect(await w.other.get("SELECT count(*) AS n FROM customers WHERE name = 'Once'")).toEqual({ n: 1 });
     expect(await client.pendingChanges()).toBe(2);
 
-    w.other.exec("UPDATE regions SET name = 'North' WHERE id = 1; UPDATE customers SET phone = '1' WHERE id = 1;");
+    await w.other.exec("UPDATE regions SET name = 'North' WHERE id = 1; UPDATE customers SET phone = '1' WHERE id = 1;");
     net.fail('/sync/v1/pull', 'response');
     await expect(client.sync()).rejects.toMatchObject({ code: 'offline' });
     expect(await client.pendingChanges()).toBe(0);
     await client.sync();
-    expect(w.other.prepare("SELECT count(*) AS n FROM customers WHERE name = 'Once'").get()).toEqual({ n: 1 });
+    expect(await w.other.get("SELECT count(*) AS n FROM customers WHERE name = 'Once'")).toEqual({ n: 1 });
     await expectInSync(w, client);
   });
 
@@ -163,7 +163,7 @@ describe.each(STORES)('client with the %s store', (_name, makeStore) => {
     const w = await world();
     const { client } = await device(w);
     await client.sync();
-    w.other.exec("UPDATE customers SET email = 'server@example.com' WHERE id = 1");
+    await w.other.exec("UPDATE customers SET email = 'server@example.com' WHERE id = 1");
     await client.update('customers', { id: 1 }, { email: 'device@example.com', name: 'Bakery Device' });
     // Leaves the device's rows (region 1).
     await client.update('customers', { id: 2 }, { region_id: 2 });
@@ -198,7 +198,7 @@ describe.each(STORES)('client with the %s store', (_name, makeStore) => {
 
     const report = await client.sync();
     expect(report.profile?.version).toBe(2);
-    expect(w.other.prepare('SELECT notes FROM work_orders WHERE id = ?').get(OVEN)).toEqual({ notes: 'Check the fan' });
+    expect(await w.other.get('SELECT notes FROM work_orders WHERE id = ?', OVEN)).toEqual({ notes: 'Check the fan' });
     expect(await client.get('orders', { id: OVEN })).toMatchObject({ remarks: 'Check the fan' });
     expect(client.schema.tables.find((t) => t.name === 'work_order_lines')).toBeDefined();
     if (store instanceof SqliteStore) {
@@ -223,7 +223,7 @@ describe.each(STORES)('client with the %s store', (_name, makeStore) => {
 
     await client.login('anna', 'password123');
     await client.sync();
-    expect(w.other.prepare('SELECT name FROM customers WHERE id = 1').get()).toEqual({ name: 'Later' });
+    expect(await w.other.get('SELECT name FROM customers WHERE id = 1')).toEqual({ name: 'Later' });
   });
 
   it('runs one sync at a time; asking meanwhile runs one more after it', async () => {
@@ -293,7 +293,7 @@ describe('client: live notifications', () => {
       expect(client.schema.tables.length).toBe(5);
 
       // Another application writes: the server's poller tells the device, which syncs.
-      w.other.exec("UPDATE customers SET email = 'live@example.com' WHERE id = 1");
+      await w.other.exec("UPDATE customers SET email = 'live@example.com' WHERE id = 1");
       await waitFor(async () => (await client.get('customers', { id: 1 }))?.email === 'live@example.com');
 
       expect((await w.browser.patch(`/api/devices/${deviceId}`, { blocked: true })).statusCode).toBe(200);
@@ -344,7 +344,7 @@ describe('demo CLI', () => {
       expect((await cli('update', 'regions', 'id=1', 'name=X')).output[0]).toBe('Error (not_writable): regions only comes from the server');
       expect((await cli('status')).output).toContain('Unsent changes: 2');
       expect((await cli('sync')).output[0]).toContain('sent 2');
-      expect(w.other.prepare('SELECT email FROM customers WHERE id = 1').get()).toEqual({ email: '007' });
+      expect(await w.other.get('SELECT email FROM customers WHERE id = 1')).toEqual({ email: '007' });
       const rows = (await cli('rows', 'customers')).output;
       expect(rows[0]).toMatch(/^id\s+name\s+region_id/);
       expect(rows.some((l) => /^4\s+Corner Shop/.test(l))).toBe(true);

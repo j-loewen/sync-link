@@ -25,6 +25,33 @@ customers, products, work orders and their lines. It covers integer, text and UU
 composite key, foreign keys, defaults, a generated column and a table without a primary key; the
 dialect tests use it too.
 
+### PostgreSQL and the other databases
+
+The adapters for database servers are developed against containers on the Docker host
+(`docker-compose.dev-dbs.yml`, one profile per database):
+
+```sh
+# on the Docker host
+docker compose -f docker-compose.dev-dbs.yml --profile pg up -d    # PostgreSQL 17, with the sample in database sample
+```
+
+For `npm run dev` against it, put in `apps/server/.env.dev`: `DB_TYPE=postgres`, `DB_HOST=<docker host>`,
+`DB_NAME=sample`, `DB_USER=postgres`, `DB_PASSWORD=sync-link-dev`. The sample for PostgreSQL is
+`samples/sample.postgres.sql` (the same tables and rows as `samples/sample.sql`).
+
+Tests:
+
+```sh
+TEST_DB_HOST=<docker host> npm test                   # also runs the PostgreSQL adapter's tests
+TEST_DB=postgres TEST_DB_HOST=<docker host> npm test  # and the server's sync tests against PostgreSQL
+```
+
+(PowerShell: `$env:TEST_DB='postgres'; $env:TEST_DB_HOST='<docker host>'; npm test`.) `TEST_DB_PORT`,
+`TEST_DB_USER` and `TEST_DB_PASSWORD` default to the compose file's `5432`, `postgres` and
+`sync-link-dev`. Every test creates a database of its own (`sl_test_...`) and drops it afterwards.
+Without `TEST_DB_HOST` the PostgreSQL tests are skipped; `TEST_DB` (default `sqlite`) selects the database
+of the server tests that use the sample (`test/sync-world.ts`, `packages/dialects/test/targets.ts`).
+
 Try the production bundle without Docker: `npm run build`, then `node apps/server/dist/index.js`
 (admin UI and API on :3000, sync API on :3001, data in `./data`).
 
@@ -57,4 +84,4 @@ Check the generated SQL in `apps/server/drizzle/`; migrations run at startup.
 ## Docker
 
 On the Docker host: `docker compose up -d --build`. The image builds the admin UI and bundles the
-server; only the native SQLite module is installed next to the bundle.
+server (the PostgreSQL driver, pure JavaScript, is in the bundle); only the native SQLite module is installed next to the bundle.

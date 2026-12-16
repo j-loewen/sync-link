@@ -1,0 +1,29 @@
+# Databases for developing and testing sync-link's adapters. Run on the Docker host:
+#
+#   docker compose -f docker-compose.dev-dbs.yml --profile pg up -d
+#
+# then, on the development machine (see docs/development.md):
+#
+#   TEST_DB=postgres TEST_DB_HOST=<docker host> npm test
+#
+# Development databases only: the passwords below are not secrets. Don't expose these ports to
+# the internet.
+services:
+  postgres:
+    profiles: [pg]
+    image: postgres:17
+    container_name: sync-link-dev-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: sync-link-dev
+      # The sample database (samples/sample.postgres.sql), loaded on the first start. The tests
+      # create and drop databases of their own next to it.
+      POSTGRES_DB: sample
+    ports:
+      - "${PG_HOST_PORT:-5432}:5432"
+    volumes:
+      - ./samples/sample.postgres.sql:/docker-entrypoint-initdb.d/sample.sql:ro
+      - postgres-data:/var/lib/postgresql/data
+
+volumes:
+  postgres-data:

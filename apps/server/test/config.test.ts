@@ -21,6 +21,32 @@ describe('config', () => {
     expect(() => loadConfig({ SYNC_LOG_DAYS: '1.5' })).toThrow(/SYNC_LOG_DAYS/);
   });
 
+  it('reads the target database settings, and keeps their mistakes as a readable error', () => {
+    expect(loadConfig({}).targetDb).toBeUndefined();
+    expect(loadConfig({ DB_TYPE: 'sqlite' }).targetDb).toEqual({ invalid: expect.stringMatching(/DB_FILE/) });
+    expect(loadConfig({ DB_TYPE: 'oracle' }).targetDb).toEqual({ invalid: expect.stringMatching(/sqlite, postgres/) });
+    expect(loadConfig({ DB_TYPE: 'PostgreSQL', DB_HOST: 'db', DB_NAME: 'erp', DB_USER: 'sync', DB_PASSWORD: 'secret' }).targetDb).toEqual({
+      type: 'postgres',
+      url: null,
+      host: 'db',
+      port: 5432,
+      database: 'erp',
+      user: 'sync',
+      password: 'secret',
+      ssl: 'off',
+      metaSchema: 'sync_link',
+    });
+    expect(loadConfig({ DB_TYPE: 'postgres', DB_URL: 'postgres://u:p@h/d', DB_SSL: 'true', DB_META_SCHEMA: 'public' }).targetDb).toMatchObject({
+      url: 'postgres://u:p@h/d',
+      ssl: 'on',
+      metaSchema: 'public',
+    });
+    expect(loadConfig({ DB_TYPE: 'postgres' }).targetDb).toEqual({ invalid: expect.stringMatching(/DB_HOST/) });
+    expect(loadConfig({ DB_TYPE: 'postgres', DB_HOST: 'db' }).targetDb).toEqual({ invalid: expect.stringMatching(/DB_NAME/) });
+    expect(loadConfig({ DB_TYPE: 'postgres', DB_HOST: 'db', DB_NAME: 'erp', DB_PORT: 'x' }).targetDb).toEqual({ invalid: expect.stringMatching(/DB_PORT/) });
+    expect(loadConfig({ DB_TYPE: 'postgres', DB_HOST: 'db', DB_NAME: 'erp', DB_SSL: 'maybe' }).targetDb).toEqual({ invalid: expect.stringMatching(/DB_SSL/) });
+  });
+
   it('refuses a port that is not a number', () => {
     expect(() => loadConfig({ SYNC_PORT: 'abc' })).toThrow(/SYNC_PORT/);
   });

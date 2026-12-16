@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { DeviceDto, HandshakeResult, ProfileDto } from '@sync-link/protocol';
-import { withOrigin } from '../../../packages/dialects/src/sqlite/tracking';
 import { HandshakeRequired } from './fake-device';
-import { col, CUSTOMERS, LINES, PRODUCTS, REGIONS, table, TRACKED, WORK_ORDERS, world } from './sync-world';
+import { col, CUSTOMERS, LINES, PRODUCTS, REGIONS, SCHEMA, table, TEST_DB, TRACKED, WORK_ORDERS, world } from './sync-world';
 
 const names = (h: HandshakeResult) => [...h.resnapshot].sort();
+/** Decimals are sent as the database writes them: PostgreSQL keeps the column's scale. */
+const decimal = (sqlite: string, postgres: string) => (TEST_DB === 'postgres' ? postgres : sqlite);
 
 describe('getting data: handshake, snapshot, pull', () => {
   it('gives a new device its schema and rows', async () => {
@@ -17,13 +18,13 @@ describe('getting data: handshake, snapshot, pull', () => {
     expect(names(h)).toEqual(['customers', 'products', 'regions', 'work_orders']);
     expect(Object.keys(h.tables).sort()).toEqual(['customers', 'products', 'regions', 'work_orders']);
     expect(h.cursor).toBe(await w.version());
-    w.expectInSync(d);
+    await w.expectInSync(d);
 
     const rows = d.rows();
     // Only region 1; phone is the device's own column and never sent.
     expect(rows.customers?.map((c) => c.id)).toEqual([1, 2]);
     expect(rows.customers?.[0]).not.toHaveProperty('phone');
-    expect(rows.products?.find((p) => p.sku === 'FLT-100')).toEqual({ sku: 'FLT-100', name: 'Air filter', price: '24.9', stock: 40, picture: null });
+    expect(rows.products?.find((p) => p.sku === 'FLT-100')).toEqual({ sku: 'FLT-100', name: 'Air filter', price: decimal('24.9', '24.90'), stock: 40, picture: null });
     expect(rows.work_orders).toEqual([
       {
         id: '6f1c2a7e-3b0d-4c47-9a51-0d6f7b2e9c11',
@@ -51,7 +52,7 @@ describe('getting data: handshake, snapshot, pull', () => {
     const d = await w.device();
     const start = (await d.sync()).cursor;
 
-    w.other.exec(`
+    await w.other.exec(`
       INSERT INTO customers (id, name, region_id) VALUES (10, 'New North', 1), (11, 'New South', 2), (12, 'Moves north', 2);
       UPDATE customers SET name = 'Bakery Miller & Sons' WHERE id = 1;
       UPDATE customers SET region_id = 2 WHERE id = 2;
@@ -65,7 +66,7 @@ describe('getting data: handshake, snapshot, pull', () => {
     const h = await d.sync();
     expect(h).toMatchObject({ ops: [], resnapshot: [], cursor: start });
     expect(d.cursor).toBe(await w.version());
-    w.expectInSync(d);
+    await w.expectInSync(d);
     const rows = d.rows();
     expect(rows.customers?.map((c) => [c.id, c.name]).sort((x, y) => Number(x[0]) - Number(y[0]))).toEqual([
       [1, 'Bakery Miller & Sons'],
@@ -73,7 +74,7 @@ describe('getting data: handshake, snapshot, pull', () => {
       [12, 'Moves north'],
     ]);
     expect(rows.work_orders?.map((o) => o.id)).toEqual(['b3d9a4c2-0000-4000-8000-00000000000a']);
-    expect(rows.products?.find((p) => p.sku === 'FLT-100')).toMatchObject({ price: '26.5', stock: 38 });
+    expect(rows.products?.find((p) => p.sku === 'FLT-100')).toMatchObject({ price: decimal('26.5', '26.50'), stock: 38 });
 
     // Pulled once: the next pull is empty.
     const cursor = d.cursor;
@@ -90,7 +91,7 @@ describe('getting data: handshake, snapshot, pull', () => {
     await w.browser.patch(`/api/users/${w.anna.id}`, { variables: { region_id: 2 } });
     let h = await d.sync();
     expect(names(h)).toEqual(['customers', 'work_orders']);
-    w.expectInSync(d);
+    await w.expectInSync(d);
     expect(d.rows().customers?.map((c) => c.id)).toEqual([3]);
 
     // Version 2: a column renamed on the device (no reload), a new table (loaded), a column added (reloaded).
@@ -108,47 +109,47 @@ describe('getting data: handshake, snapshot, pull', () => {
     expect(h.ops).toEqual(expect.arrayContaining([{ op: 'renameColumn', table: 'customers', column: 'email', to: 'mail' }]));
     expect(names(h)).toEqual(['technicians']);
     expect(d.ref).toEqual({ profileId: w.profile.id, version: 2 });
-    w.expectInSync(d);
+    await w.expectInSync(d);
     expect(d.rows().customers?.[0]).toMatchObject({ id: 3, mail: 'desk@sonnenhof.example' });
 
     // Tracking repaired: changes recorded before are gone, so the table is loaded again.
     await w.browser.post('/api/tracking/install', { tables: [{ name: 'customers' }] });
     h = await d.sync();
     expect(names(h)).toEqual(['customers']);
-    w.expectInSync(d);
+    await w.expectInSync(d);
 
     // Tracking removed and installed again: another installation, everything again from its start.
-    w.other.exec(`UPDATE regions SET name = 'Far North' WHERE id = 1`);
+    await w.other.exec(`UPDATE regions SET name = 'Far North' WHERE id = 1`);
     await w.browser.post('/api/tracking/remove-all', { force: true });
-    await w.browser.post('/api/tracking/install', { tables: TRACKED.concat('technicians').map((name) => ({ name })) });
+    await w.browser.post('/api/tracking/install', { tables: TRACKED.concat('technicians').map((name) => ({ schema: SCHEMA, name })) });
     h = await d.sync();
     expect(h.reset).toBe(false);
     expect(names(h)).toEqual(['customers', 'products', 'regions', 'technicians', 'work_orders']);
     expect(h.cursor).toBe(await w.version());
-    w.expectInSync(d);
+    await w.expectInSync(d);
   });
 
   it('pages snapshots and pulls, also with keys the wire changes (upper-case guids)', async () => {
     const w = await world();
-    const insert = w.other.prepare(`INSERT INTO work_orders (id, customer_id, status, notes) VALUES (?, ?, 'open', ?)`);
-    for (let i = 0; i < 9; i++) insert.run(`C0FFEE00-0000-4000-8000-${String(i).padStart(12, '0')}`, 1 + (i % 2), `order ${i}`);
+    for (let i = 0; i < 9; i++) {
+      await w.other.run(`INSERT INTO work_orders (id, customer_id, status, notes) VALUES (?, ?, 'open', ?)`, `C0FFEE00-0000-4000-8000-${String(i).padStart(12, '0')}`, 1 + (i % 2), `order ${i}`);
+    }
     const d = await w.device('tablet-1', 2);
     await d.sync();
-    w.expectInSync(d);
+    await w.expectInSync(d);
     expect(d.rows().work_orders).toHaveLength(10);
 
-    const update = w.other.prepare(`UPDATE work_orders SET status = ? WHERE id = ?`);
-    for (let i = 0; i < 9; i++) update.run(`step ${i}`, `C0FFEE00-0000-4000-8000-${String(i).padStart(12, '0')}`);
+    for (let i = 0; i < 9; i++) await w.other.run(`UPDATE work_orders SET status = ? WHERE id = ?`, `step ${i}`, `C0FFEE00-0000-4000-8000-${String(i).padStart(12, '0')}`);
     await d.handshake();
     let pages = 0;
     while ((await d.pullPage()).more) pages++;
     expect(pages).toBeGreaterThanOrEqual(4);
-    w.expectInSync(d);
+    await w.expectInSync(d);
   });
 
   it('resumes after an interrupted snapshot or pull', async () => {
     const w = await world();
-    w.other.exec(`INSERT INTO customers (id, name, region_id) VALUES (20, 'a', 1), (21, 'b', 1), (22, 'c', 1), (23, 'd', 1)`);
+    await w.other.exec(`INSERT INTO customers (id, name, region_id) VALUES (20, 'a', 1), (21, 'b', 1), (22, 'c', 1), (23, 'd', 1)`);
     const d = await w.device('tablet-1', 2);
     const h = await d.handshake();
     // The connection breaks after the first page of customers.
@@ -158,17 +159,17 @@ describe('getting data: handshake, snapshot, pull', () => {
     // The next sync loads it (and the tables never started) again.
     const again = await d.sync();
     expect(names(again)).toEqual(names(h));
-    w.expectInSync(d);
+    await w.expectInSync(d);
 
     // Ten changes; the device stores one page of them, then stops.
-    for (let i = 0; i < 10; i++) w.other.prepare('UPDATE customers SET email = ? WHERE id = ?').run(`v${i}@example.com`, 20 + (i % 4));
+    for (let i = 0; i < 10; i++) await w.other.run('UPDATE customers SET email = ? WHERE id = ?', `v${i}@example.com`, 20 + (i % 4));
     await d.handshake();
     const first = await d.pullPage();
     expect(first.more).toBe(true);
     const stored = d.cursor;
     const resumed = await d.sync();
     expect(resumed).toMatchObject({ resnapshot: [], cursor: stored });
-    w.expectInSync(d);
+    await w.expectInSync(d);
   });
 
   it('asks for a new handshake when something changed since the last one', async () => {
@@ -180,7 +181,7 @@ describe('getting data: handshake, snapshot, pull', () => {
     await expect(d.snapshot('customers')).rejects.toThrow(HandshakeRequired);
     await expect(d.pullPage()).rejects.toThrow(HandshakeRequired);
     await d.sync();
-    w.expectInSync(d);
+    await w.expectInSync(d);
 
     await w.publish([REGIONS, CUSTOMERS]);
     await expect(d.pullPage()).rejects.toThrow(HandshakeRequired);
@@ -191,7 +192,7 @@ describe('getting data: handshake, snapshot, pull', () => {
       { op: 'dropTable', table: 'work_order_lines' },
     ]);
     expect([...d.data.keys()].sort()).toEqual(['customers', 'regions']);
-    w.expectInSync(d);
+    await w.expectInSync(d);
 
     // A cursor the database never reached (it was restored from a backup): pull refuses, the handshake reloads.
     d.cursor = 1000;
@@ -199,7 +200,7 @@ describe('getting data: handshake, snapshot, pull', () => {
     const reload = await d.sync();
     expect(names(reload)).toEqual(['customers', 'regions']);
     expect(reload.cursor).toBe(await w.version());
-    w.expectInSync(d);
+    await w.expectInSync(d);
   });
 
   it('does not send a device its own changes', async () => {
@@ -211,18 +212,18 @@ describe('getting data: handshake, snapshot, pull', () => {
     const { device } = (await mine.http.get('/sync/v1/me')).json() as { device: { id: string } };
 
     // A write through sync-link for tablet-1 (what a push will do).
-    withOrigin(w.other, device.id, () => w.other.prepare(`UPDATE customers SET name = 'Pushed' WHERE id = 1`).run());
+    await w.other.withOrigin(device.id, async () => void (await w.other.run(`UPDATE customers SET name = 'Pushed' WHERE id = 1`)));
     mine.data.get('customers')!.get('[1]')!.name = 'Pushed';
     const cursor = mine.cursor;
     const page = await mine.pullPage();
     expect(page.changes).toEqual([]);
     expect(page.cursor).toBeGreaterThan(cursor!);
-    w.expectInSync(mine);
+    await w.expectInSync(mine);
     // Every other device gets it.
     expect((await other.pullPage()).changes).toEqual([{ table: 'customers', op: 'upsert', row: expect.objectContaining({ id: 1, name: 'Pushed' }) }]);
 
     // Changed by someone else afterwards: tablet-1 gets the row again.
-    w.other.exec(`UPDATE customers SET email = 'later@example.com' WHERE id = 1`);
+    await w.other.exec(`UPDATE customers SET email = 'later@example.com' WHERE id = 1`);
     expect((await mine.pullPage()).changes).toEqual([{ table: 'customers', op: 'upsert', row: expect.objectContaining({ name: 'Pushed', email: 'later@example.com' }) }]);
   });
 
@@ -238,7 +239,7 @@ describe('getting data: handshake, snapshot, pull', () => {
     await w.browser.patch(`/api/users/${w.anna.id}`, { profileId: w.profile.id });
     h = await d.sync();
     expect(h).toMatchObject({ reset: false, profile: { version: 1 } });
-    w.expectInSync(d);
+    await w.expectInSync(d);
 
     // Another profile: the device drops everything and starts from that one.
     const other = (await w.browser.post('/api/profiles', { name: 'Other' })).json() as ProfileDto;
@@ -248,7 +249,7 @@ describe('getting data: handshake, snapshot, pull', () => {
     expect(h).toMatchObject({ reset: true, profile: { id: other.id, version: 1 }, resnapshot: ['products'] });
     expect(h.ops).toEqual([expect.objectContaining({ op: 'createTable' })]);
     expect([...d.data.keys()]).toEqual(['products']);
-    w.expectInSync(d);
+    await w.expectInSync(d);
 
     // The profile deleted: the user has none, the device drops its tables.
     expect((await w.browser.delete(`/api/profiles/${other.id}`)).statusCode).toBe(204);
@@ -275,7 +276,7 @@ describe('getting data: handshake, snapshot, pull', () => {
     expect((await post('/sync/v1/pull', { token: h.token, cursor: -1 })).statusCode).toBe(400);
 
     // A published table the database no longer has: the server's problem, the device retries later.
-    w.other.exec('PRAGMA foreign_keys = OFF; DROP TABLE work_order_lines; DROP TABLE work_orders;');
+    await w.other.exec(TEST_DB === 'postgres' ? 'DROP TABLE work_order_lines; DROP TABLE work_orders;' : 'PRAGMA foreign_keys = OFF; DROP TABLE work_order_lines; DROP TABLE work_orders;');
     const broken = await post('/sync/v1/snapshot', { token: h.token, table: 'work_orders' });
     expect(broken.statusCode).toBe(503);
     expect(broken.json()).toMatchObject({ error: 'profile_broken' });
@@ -291,14 +292,14 @@ describe('getting data: handshake, snapshot, pull', () => {
     const d = await w.device();
     let h = await d.sync();
     expect(h).toMatchObject({ installationId: null, cursor: 0 });
-    w.expectInSync(d);
+    await w.expectInSync(d);
 
-    await w.browser.post('/api/tracking/install', { tables: TRACKED.map((name) => ({ name })) });
-    w.other.exec(`UPDATE customers SET name = 'After install' WHERE id = 1`);
+    await w.browser.post('/api/tracking/install', { tables: TRACKED.map((name) => ({ schema: SCHEMA, name })) });
+    await w.other.exec(`UPDATE customers SET name = 'After install' WHERE id = 1`);
     h = await d.sync();
     expect(h.installationId).not.toBeNull();
     expect(names(h)).toEqual(['customers', 'products', 'regions', 'work_orders']);
-    w.expectInSync(d);
+    await w.expectInSync(d);
   });
 });
 
@@ -314,28 +315,26 @@ describe('getting data: randomized', () => {
     const devices = [await w.device('tablet-1', 3), await w.device('tablet-2', 500), await w.device('phone-1', 1)];
     let nextCustomer = 100;
     let nextOrder = 0;
-    const customers = () => (w.other.prepare('SELECT id FROM customers').pluck().all() as number[]).filter((id) => id >= 100);
+    const customers = async () => (await w.other.column<number>('SELECT id FROM customers')).filter((id) => id >= 100);
 
     for (let step = 0; step < 250; step++) {
       const r = random();
       if (r < 0.55) {
         // Another application writes. Only customers without work orders change region: a work
         // order's filter depends on its customer, which is not recorded as a change of the order.
-        const own = customers();
+        const own = await customers();
         const write = pick([
-          () => w.other.prepare('INSERT INTO customers (id, name, region_id) VALUES (?, ?, ?)').run(nextCustomer++, `c${step}`, pick([1, 2])),
-          () => own.length && w.other.prepare('UPDATE customers SET name = ?, region_id = ? WHERE id = ?').run(`n${step}`, pick([1, 2]), pick(own)),
-          () => own.length && w.other.prepare('DELETE FROM customers WHERE id = ?').run(pick(own)),
-          () => w.other.prepare('UPDATE customers SET email = ? WHERE id = ?').run(`e${step}@example.com`, pick([1, 2, 3])),
-          () => w.other.prepare('UPDATE products SET stock = stock + 1, price = ? WHERE sku = ?').run(Math.round(random() * 10000) / 100, pick(['FLT-100', 'VLV-220', 'SRV-HR'])),
-          () =>
-            w.other
-              .prepare(`INSERT INTO work_orders (id, customer_id, status) VALUES (?, ?, 'open')`)
-              .run(`D00D0000-0000-4000-8000-${String(nextOrder++).padStart(12, '0')}`, pick([1, 2, 3])),
-          () => w.other.prepare(`UPDATE work_orders SET status = ?, notes = ? WHERE id IN (SELECT id FROM work_orders ORDER BY random() LIMIT 1)`).run(`s${step}`, `n${step}`),
-          () => w.other.prepare(`DELETE FROM work_orders WHERE id IN (SELECT id FROM work_orders WHERE id LIKE 'D00D%' ORDER BY random() LIMIT 1)`).run(),
+          async () => await w.other.run('INSERT INTO customers (id, name, region_id) VALUES (?, ?, ?)', nextCustomer++, `c${step}`, pick([1, 2])),
+          async () => own.length && (await w.other.run('UPDATE customers SET name = ?, region_id = ? WHERE id = ?', `n${step}`, pick([1, 2]), pick(own))),
+          async () => own.length && (await w.other.run('DELETE FROM customers WHERE id = ?', pick(own))),
+          async () => await w.other.run('UPDATE customers SET email = ? WHERE id = ?', `e${step}@example.com`, pick([1, 2, 3])),
+          async () => await w.other.run('UPDATE products SET stock = stock + 1, price = ? WHERE sku = ?', Math.round(random() * 10000) / 100, pick(['FLT-100', 'VLV-220', 'SRV-HR'])),
+          async () =>
+            await w.other.run(`INSERT INTO work_orders (id, customer_id, status) VALUES (?, ?, 'open')`, `D00D0000-0000-4000-8000-${String(nextOrder++).padStart(12, '0')}`, pick([1, 2, 3])),
+          async () => await w.other.run(`UPDATE work_orders SET status = ?, notes = ? WHERE id IN (SELECT id FROM work_orders ORDER BY random() LIMIT 1)`, `s${step}`, `n${step}`),
+          async () => await w.other.run(`DELETE FROM work_orders WHERE id IN (SELECT id FROM work_orders WHERE lower(CAST(id AS TEXT)) LIKE 'd00d%' ORDER BY random() LIMIT 1)`),
         ]);
-        write();
+        await write();
       } else if (r < 0.6) {
         await w.browser.patch(`/api/users/${w.anna.id}`, { variables: { region_id: pick([1, 2]) } });
       } else if (r < 0.75) {
@@ -352,12 +351,12 @@ describe('getting data: randomized', () => {
       } else {
         const d = pick(devices);
         await d.sync();
-        w.expectInSync(d);
+        await w.expectInSync(d);
       }
     }
     for (const d of devices) {
       await d.sync();
-      w.expectInSync(d);
+      await w.expectInSync(d);
     }
   }, 30_000);
 });

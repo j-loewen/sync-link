@@ -9,7 +9,7 @@ import type { TrackingTableDto } from '@sync-link/protocol';
 import { errorMessage } from '../api';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { useDatabaseStatus } from '../database';
-import { timeAgo } from '../lib/format';
+import { tableLabel, timeAgo } from '../lib/format';
 import { usePrune } from '../monitoring';
 import { useInstallTracking, useRemoveTracking, useTracking, useUninstallTracking } from '../tracking';
 
@@ -181,7 +181,7 @@ export function TrackingPage() {
                         <Table.Tr key={`${row.schema ?? ''}.${row.name}`}>
                           <Table.Td>
                             <Text size="sm" fw={500}>
-                              {row.name}
+                              {tableLabel(row)}
                             </Text>
                           </Table.Td>
                           <Table.Td>

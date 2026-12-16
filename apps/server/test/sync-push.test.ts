@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ConflictDto, PushResult, WireRow } from '@sync-link/protocol';
 import { HandshakeRequired } from './fake-device';
-import { col, LINES, PRODUCTS, REGIONS, table, TRACKED, world } from './sync-world';
+import { col, LINES, PRODUCTS, REGIONS, SCHEMA, table, TRACKED, world } from './sync-world';
 
 /** Tables with a policy for every case. */
 const CUSTOMERS = table(
@@ -36,8 +36,8 @@ const OVEN = '6f1c2a7e-3b0d-4c47-9a51-0d6f7b2e9c11';
 
 async function pushWorld() {
   const w = await world({ tables: TABLES, tracked: [...TRACKED, 'work_order_lines'] });
-  const get = <T>(sql: string, ...params: unknown[]) => w.other.prepare(sql).get(...params) as T;
-  const all = <T>(sql: string, ...params: unknown[]) => w.other.prepare(sql).all(...params) as T[];
+  const get = <T = Record<string, unknown>>(sql: string, ...params: unknown[]) => w.other.get<T>(sql, ...params);
+  const all = <T = Record<string, unknown>>(sql: string, ...params: unknown[]) => w.other.all<T>(sql, ...params);
   const conflicts = async (state = 'open') => (await w.browser.get(`/api/conflicts?state=${state}`)).json() as ConflictDto[];
   return { ...w, get, all, conflicts };
 }
@@ -78,21 +78,21 @@ describe('sending changes: push', () => {
     expect(results[2]).not.toHaveProperty('row'); // the device gets no rows of work_order_lines
     expect(results[4]).toMatchObject({ row: null });
 
-    expect(w.get('SELECT id, name, region_id, email, phone FROM customers WHERE id = 4')).toEqual({ id: 4, name: 'Fresh', region_id: 1, email: 'f@example.com', phone: '555' });
-    expect(w.get(`SELECT customer_id, notes, updated_at FROM work_orders WHERE id = ?`, order.id)).toEqual({ customer_id: 4, notes: 'New order', updated_at: '2026-12-15 08:00:00' });
-    expect(w.get(`SELECT quantity, unit_price FROM work_order_lines WHERE work_order_id = ?`, order.id)).toEqual({ quantity: 2, unit_price: 12.5 });
-    expect(w.get('SELECT name, phone FROM customers WHERE id = 1')).toEqual({ name: 'Bakery M.', phone: '+1 999' });
-    expect(w.get(`SELECT count(*) AS n FROM work_orders WHERE id = ?`, OVEN)).toEqual({ n: 0 });
+    expect(await w.get('SELECT id, name, region_id, email, phone FROM customers WHERE id = 4')).toEqual({ id: 4, name: 'Fresh', region_id: 1, email: 'f@example.com', phone: '555' });
+    expect(await w.get(`SELECT customer_id, notes, updated_at FROM work_orders WHERE id = ?`, order.id)).toEqual({ customer_id: 4, notes: 'New order', updated_at: '2026-12-15 08:00:00' });
+    expect(await w.get(`SELECT quantity, unit_price FROM work_order_lines WHERE work_order_id = ?`, order.id)).toEqual({ quantity: 2, unit_price: 12.5 });
+    expect(await w.get('SELECT name, phone FROM customers WHERE id = 1')).toEqual({ name: 'Bakery M.', phone: '+1 999' });
+    expect(await w.get(`SELECT count(*) AS n FROM work_orders WHERE id = ?`, OVEN)).toEqual({ n: 0 });
 
     // The device holds its rows under their final keys; nothing comes back by pull.
     expect(d.row('customers', { id: -1 })).toBeUndefined();
     expect(d.row('customers', { id: 4 })).toMatchObject({ name: 'Fresh', phone: '555' });
     expect(d.row('work_orders', { id: order.id! })).toMatchObject({ customer_id: 4 });
-    w.expectInSync(d);
+    await w.expectInSync(d);
     expect((await d.pullPage()).changes).toEqual([]);
 
     await other.sync();
-    w.expectInSync(other);
+    await w.expectInSync(other);
     expect(other.row('customers', { id: 4 })).not.toHaveProperty('phone');
   });
 
@@ -101,12 +101,12 @@ describe('sending changes: push', () => {
     const d = await w.device();
     await d.sync();
 
-    w.other.exec(`UPDATE customers SET name = 'Server name', email = 'server@example.com' WHERE id = 1`);
-    w.other.exec(`UPDATE customers SET name = 'Garage S.' WHERE id = 2`);
+    await w.other.exec(`UPDATE customers SET name = 'Server name', email = 'server@example.com' WHERE id = 1`);
+    await w.other.exec(`UPDATE customers SET name = 'Garage S.' WHERE id = 2`);
     d.update('customers', { id: 1 }, { name: 'Device name', email: 'device@example.com' });
     d.update('customers', { id: 2 }, { email: 'device-only@example.com' });
     // Changed on the device like on the server: no conflict.
-    w.other.exec(`UPDATE work_orders SET scheduled_on = '2026-12-24' WHERE id = '${OVEN}'`);
+    await w.other.exec(`UPDATE work_orders SET scheduled_on = '2026-12-24' WHERE id = '${OVEN}'`);
     d.update('work_orders', { id: OVEN }, { scheduled_on: '2026-12-24' });
     await d.sync();
 
@@ -121,11 +121,11 @@ describe('sending changes: push', () => {
     });
     expect(results[1]).toMatchObject({ status: 'applied', row: { name: 'Garage S.', email: 'device-only@example.com' } });
     expect(results[2]).toMatchObject({ status: 'applied' });
-    expect(w.all('SELECT name, email FROM customers WHERE id IN (1, 2) ORDER BY id')).toEqual([
+    expect(await w.all('SELECT name, email FROM customers WHERE id IN (1, 2) ORDER BY id')).toEqual([
       { name: 'Device name', email: 'server@example.com' },
       { name: 'Garage S.', email: 'device-only@example.com' },
     ]);
-    w.expectInSync(d);
+    await w.expectInSync(d);
   });
 
   it('last change wins, on the server clock; manual conflicts wait for the admin', async () => {
@@ -134,7 +134,7 @@ describe('sending changes: push', () => {
     await d.sync();
     // The device's clock is an hour behind: its change, made after the server's, still wins.
     d.clockSkewMs = -3_600_000;
-    w.other.exec(`UPDATE work_orders SET status = 'server', notes = 'Server note' WHERE id = '${OVEN}'`);
+    await w.other.exec(`UPDATE work_orders SET status = 'server', notes = 'Server note' WHERE id = '${OVEN}'`);
     await new Promise((r) => setTimeout(r, 5));
     d.update('work_orders', { id: OVEN }, { status: 'device', note: 'Device note' });
     await d.sync();
@@ -145,24 +145,24 @@ describe('sending changes: push', () => {
         { column: 'note', winner: 'manual' },
       ],
     });
-    expect(w.get(`SELECT status, notes FROM work_orders WHERE id = '${OVEN}'`)).toEqual({ status: 'device', notes: 'Server note' });
+    expect(await w.get(`SELECT status, notes FROM work_orders WHERE id = '${OVEN}'`)).toEqual({ status: 'device', notes: 'Server note' });
     expect(d.row('work_orders', { id: OVEN })).toMatchObject({ status: 'device', note: 'Server note' });
 
     // The server's change is the later one now.
     d.update('work_orders', { id: OVEN }, { status: 'early' });
     await new Promise((r) => setTimeout(r, 5));
-    w.other.exec(`UPDATE work_orders SET status = 'later' WHERE id = '${OVEN}'`);
+    await w.other.exec(`UPDATE work_orders SET status = 'later' WHERE id = '${OVEN}'`);
     d.clockSkewMs = 0;
     await d.sync();
     expect(lastPush(d).results[0]).toMatchObject({ status: 'conflict', conflicts: [{ column: 'status', winner: 'server' }] });
-    w.expectInSync(d);
+    await w.expectInSync(d);
 
     // The admin's queue.
     const [open, ...more] = await w.conflicts();
     expect(more).toEqual([]);
     expect(open).toMatchObject({
       kind: 'update',
-      table: { schema: null, name: 'work_orders' },
+      table: { schema: SCHEMA, name: 'work_orders' },
       deviceTable: 'work_orders',
       key: { id: OVEN },
       column: 'notes',
@@ -178,7 +178,7 @@ describe('sending changes: push', () => {
     // Decided for the device: written now, and every device gets it (the one that made it too).
     const decided = await w.browser.post(`/api/conflicts/${open!.id}/resolve`, { use: 'device' });
     expect(decided.json()).toMatchObject({ resolution: 'device', resolvedAt: expect.any(String) });
-    expect(w.get(`SELECT notes FROM work_orders WHERE id = '${OVEN}'`)).toEqual({ notes: 'Device note' });
+    expect(await w.get(`SELECT notes FROM work_orders WHERE id = '${OVEN}'`)).toEqual({ notes: 'Device note' });
     await d.sync();
     expect(d.row('work_orders', { id: OVEN })).toMatchObject({ note: 'Device note' });
     expect((await w.browser.post(`/api/conflicts/${open!.id}/resolve`, { use: 'server' })).json()).toMatchObject({ error: 'conflict_resolved' });
@@ -191,9 +191,9 @@ describe('sending changes: push', () => {
     const d = await w.device();
     await d.sync();
 
-    w.other.exec(`UPDATE customers SET email = 'changed@example.com' WHERE id = 2`);
+    await w.other.exec(`UPDATE customers SET email = 'changed@example.com' WHERE id = 2`);
     d.delete('customers', { id: 2 }); // serverWins: the row stays, the device gets it back
-    w.other.exec(`UPDATE work_orders SET status = 'started' WHERE id = '${OVEN}'`);
+    await w.other.exec(`UPDATE work_orders SET status = 'started' WHERE id = '${OVEN}'`);
     d.delete('work_orders', { id: OVEN }); // manual: the row stays until the admin decides
     d.delete('customers', { id: 1 }); // unchanged, but its work orders refer to it
     await d.sync();
@@ -201,16 +201,16 @@ describe('sending changes: push', () => {
     const [kept, queued, refused] = lastPush(d).results;
     expect(kept).toMatchObject({ status: 'conflict', conflicts: [{ column: null, winner: 'server' }], row: { id: 2, email: 'changed@example.com' } });
     expect(queued).toMatchObject({ status: 'conflict', conflicts: [{ column: null, winner: 'manual' }], row: { id: OVEN, status: 'started' } });
-    expect(refused).toMatchObject({ status: 'rejected', reason: 'db_error', message: expect.stringMatching(/FOREIGN KEY/), row: { id: 1 } });
-    w.expectInSync(d);
+    expect(refused).toMatchObject({ status: 'rejected', reason: 'db_error', message: expect.stringMatching(/FOREIGN KEY/i), row: { id: 1 } });
+    await w.expectInSync(d);
 
     const [open] = await w.conflicts();
     expect(open).toMatchObject({ kind: 'delete', column: null, key: { id: OVEN } });
     await w.browser.post(`/api/conflicts/${open!.id}/resolve`, { use: 'device' });
-    expect(w.get(`SELECT count(*) AS n FROM work_orders WHERE id = '${OVEN}'`)).toEqual({ n: 0 });
+    expect(await w.get(`SELECT count(*) AS n FROM work_orders WHERE id = '${OVEN}'`)).toEqual({ n: 0 });
     await d.sync();
     expect(d.row('work_orders', { id: OVEN })).toBeUndefined();
-    w.expectInSync(d);
+    await w.expectInSync(d);
   });
 
   it('refuses what the device may not change, and the device gets the server row back', async () => {
@@ -243,12 +243,12 @@ describe('sending changes: push', () => {
     ]);
     expect(lastPush(d).results[5]?.message).toBe('name: longer than 100 characters');
     expect(lastPush(d).results[2]?.row).toBeNull();
-    expect(w.get('SELECT email, created_at FROM customers WHERE id = 1')).toEqual({ email: 'ok@example.com', created_at: expect.not.stringMatching(/^2000/) });
-    expect(w.get(`SELECT count(*) AS n FROM customers WHERE name IN ('Not mine', 'Other region') OR id = 5`)).toEqual({ n: 0 });
-    expect(w.get('SELECT count(*) AS n FROM regions')).toEqual({ n: 2 });
-    expect(w.get('SELECT name, email FROM customers WHERE id = 2')).toEqual({ name: 'Garage Schmidt', email: 'still@example.com' });
+    expect(await w.get('SELECT email, created_at FROM customers WHERE id = 1')).toEqual({ email: 'ok@example.com', created_at: expect.not.stringMatching(/^2000/) });
+    expect(await w.get(`SELECT count(*) AS n FROM customers WHERE name IN ('Not mine', 'Other region') OR id = 5`)).toEqual({ n: 0 });
+    expect(await w.get('SELECT count(*) AS n FROM regions')).toEqual({ n: 2 });
+    expect(await w.get('SELECT name, email FROM customers WHERE id = 2')).toEqual({ name: 'Garage Schmidt', email: 'still@example.com' });
     // The device's rows are the server's again.
-    w.expectInSync(d);
+    await w.expectInSync(d);
     expect(d.row('regions', { id: 9 })).toBeUndefined();
   });
 
@@ -263,8 +263,8 @@ describe('sending changes: push', () => {
     d.delete('work_orders', { id: OVEN });
     await d.sync();
     expect(lastPush(d).results.map((r) => r.status)).toEqual(['applied', 'applied', 'applied', 'applied']);
-    expect(w.get('SELECT email FROM customers WHERE id = 1')).toEqual({ email: 'second@example.com' });
-    expect(w.get('SELECT count(*) AS n FROM work_orders WHERE id = ?', OVEN)).toEqual({ n: 0 });
+    expect(await w.get('SELECT email FROM customers WHERE id = 1')).toEqual({ email: 'second@example.com' });
+    expect(await w.get('SELECT count(*) AS n FROM work_orders WHERE id = ?', OVEN)).toEqual({ n: 0 });
     expect(await w.conflicts()).toEqual([]);
   });
 
@@ -278,20 +278,20 @@ describe('sending changes: push', () => {
     // The response is lost: the device sends the same batch again.
     const lost = (await d.pushBatch({ dropResponse: true }))!;
     expect(lost.replayed).toBe(false);
-    w.other.exec(`UPDATE customers SET email = 'later@example.com' WHERE name = 'Once'`);
+    await w.other.exec(`UPDATE customers SET email = 'later@example.com' WHERE name = 'Once'`);
     await d.sync();
     const again = lastPush(d);
     expect(again.replayed).toBe(true);
     expect(again.results.map((r) => r.status)).toEqual(lost.results.map((r) => r.status));
     expect(again.results[0]).toMatchObject({ key: lost.results[0]!.key, row: { email: 'later@example.com' } });
-    expect(w.get(`SELECT count(*) AS n FROM customers WHERE name = 'Once'`)).toEqual({ n: 1 });
-    w.expectInSync(d);
+    expect(await w.get(`SELECT count(*) AS n FROM customers WHERE name = 'Once'`)).toEqual({ n: 1 });
+    await w.expectInSync(d);
 
     // A change that refers to a temporary key the device did not replace yet still finds the row.
     d.outbox.push({ op: 'update', table: 'customers', key: { id: -1 }, values: { email: 'by-temp-key@example.com' }, base: { email: 'later@example.com' }, changedAt: new Date().toISOString() });
     d.data.get('customers')!.set('[-1]', { id: -1 });
     await d.sync();
-    expect(w.get(`SELECT email FROM customers WHERE name = 'Once'`)).toEqual({ email: 'by-temp-key@example.com' });
+    expect(await w.get(`SELECT email FROM customers WHERE name = 'Once'`)).toEqual({ email: 'by-temp-key@example.com' });
   });
 
   it('keeps local changes when rows arrive before they are sent', async () => {
@@ -299,14 +299,14 @@ describe('sending changes: push', () => {
     const d = await w.device();
     await d.sync();
     d.update('customers', { id: 1 }, { email: 'local@example.com' });
-    w.other.exec(`UPDATE customers SET name = 'Server', email = 'server@example.com' WHERE id = 1`);
+    await w.other.exec(`UPDATE customers SET name = 'Server', email = 'server@example.com' WHERE id = 1`);
     // A pull before the push (another sync run's pull, or a live update): the server's name, the local email.
     await d.pullPage();
     expect(d.row('customers', { id: 1 })).toMatchObject({ name: 'Server', email: 'local@example.com' });
     // The change's base is still the value the device started from: a real conflict (serverWins).
     await d.sync();
     expect(lastPush(d).results[0]).toMatchObject({ status: 'conflict', conflicts: [{ column: 'email', winner: 'server' }] });
-    w.expectInSync(d);
+    await w.expectInSync(d);
   });
 
   it('takes changes made on an older schema version, with today\'s rules', async () => {
@@ -329,11 +329,11 @@ describe('sending changes: push', () => {
     const h = await d.sync();
     expect(h.ops).toEqual([{ op: 'renameColumn', table: 'customers', column: 'email', to: 'mail' }, expect.objectContaining({ op: 'alterColumn' })]);
     expect(lastPush(d).results[0]).toMatchObject({ status: 'applied', ignored: ['phone'] });
-    expect(w.get('SELECT phone, email FROM customers WHERE id = 1')).toEqual({ phone: '+1 204 555 0101', email: 'old-names@example.com' });
+    expect(await w.get('SELECT phone, email FROM customers WHERE id = 1')).toEqual({ phone: '+1 204 555 0101', email: 'old-names@example.com' });
     // Phone is sent to devices now: the table is loaded again, with the server's phone.
     expect(h.resnapshot).toEqual(['customers']);
     expect(d.row('customers', { id: 1 })).toMatchObject({ phone: '+1 204 555 0101', mail: 'old-names@example.com' });
-    w.expectInSync(d);
+    await w.expectInSync(d);
   });
 
   it('checks the token, the tables and the version; serves push only on the sync port', async () => {
@@ -408,14 +408,14 @@ describe('sending changes: randomized', () => {
         edit();
       } else if (r < 0.6) {
         // Another application.
-        const ids = w.other.prepare('SELECT id FROM customers WHERE id > 3').pluck().all() as number[];
+        const ids = await w.other.column<number>('SELECT id FROM customers WHERE id > 3');
         const write = pick([
-          () => w.other.prepare('UPDATE customers SET name = ?, email = ? WHERE id = ?').run(...[`s${step}`, `se${step}@example.com`, pick([1, 2, 3, ...ids])]),
-          () => w.other.prepare(`UPDATE work_orders SET status = ?, notes = ? WHERE id IN (SELECT id FROM work_orders ORDER BY random() LIMIT 1)`).run(`ss${step}`, `sn${step}`),
-          () => w.other.prepare(`INSERT INTO customers (name, region_id) VALUES (?, 1)`).run(`srv${step}`),
-          () => ids.length && w.other.prepare('DELETE FROM customers WHERE id = ? AND id NOT IN (SELECT customer_id FROM work_orders)').run(pick(ids)),
+          () => w.other.run('UPDATE customers SET name = ?, email = ? WHERE id = ?', `s${step}`, `se${step}@example.com`, pick([1, 2, 3, ...ids])),
+          () => w.other.run(`UPDATE work_orders SET status = ?, notes = ? WHERE id IN (SELECT id FROM work_orders ORDER BY random() LIMIT 1)`, `ss${step}`, `sn${step}`),
+          () => w.other.run(`INSERT INTO customers (name, region_id) VALUES (?, 1)`, `srv${step}`),
+          async () => (ids.length ? w.other.run('DELETE FROM customers WHERE id = ? AND id NOT IN (SELECT customer_id FROM work_orders)', pick(ids)) : 0),
         ]);
-        write();
+        await write();
       } else if (r < 0.7) {
         // A push whose response is lost.
         try {
@@ -426,13 +426,13 @@ describe('sending changes: randomized', () => {
         }
       } else {
         await d.sync();
-        if (d.outbox.length === 0 && !d.sending) w.expectInSync(d);
+        if (d.outbox.length === 0 && !d.sending) await w.expectInSync(d);
       }
     }
     for (let round = 0; round < 2; round++) for (const d of devices) await d.sync();
     for (const d of devices) {
       expect(d.outbox).toEqual([]);
-      w.expectInSync(d);
+      await w.expectInSync(d);
     }
     // The run went through the interesting paths.
     const pushes = devices.flatMap((d) => d.pushes);

@@ -128,10 +128,10 @@ describe('live notifications: changes', () => {
     const { live } = await online(w);
     await live.quiet();
 
-    w.other.prepare('UPDATE products SET stock = stock + 1').run();
+    await w.other.run('UPDATE products SET stock = stock + 1');
     await live.quiet();
 
-    w.other.prepare('UPDATE regions SET name = name || ? WHERE id = 1').run('!');
+    await w.other.run('UPDATE regions SET name = name || ? WHERE id = 1', '!');
     expect(await live.next()).toEqual({ type: 'sync', reason: 'changes' });
     // Once per change, not again.
     await live.quiet();
@@ -185,7 +185,7 @@ describe('live notifications: admin changes', () => {
   it('notices tracking that was removed and installed again outside sync-link', async () => {
     const w = await world({ env: POLL });
     const { live } = await online(w);
-    w.other.prepare(`UPDATE _sl_meta SET value = 'another-installation' WHERE key = 'installation_id'`).run();
+    await w.other.run(`UPDATE ${w.other.meta('_sl_meta')} SET value = 'another-installation' WHERE key = 'installation_id'`);
     expect(await live.next()).toEqual({ type: 'sync', reason: 'profile' });
   });
 

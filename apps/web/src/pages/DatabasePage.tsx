@@ -25,6 +25,7 @@ import { useTranslation } from 'react-i18next';
 import { formatLogicalType, type DatabaseStatus, type DbTable } from '@sync-link/protocol';
 import { errorMessage } from '../api';
 import { useCheckDatabase, useDatabaseSchema, useDatabaseStatus } from '../database';
+import { tableId, tableLabel } from '../lib/format';
 
 const STATE_COLOR: Record<DatabaseStatus['state'], string> = { connected: 'teal', error: 'red', not_configured: 'gray' };
 
@@ -44,6 +45,8 @@ function typeLabel(t: TFunction, type: NonNullable<DatabaseStatus['type']>): str
   switch (type) {
     case 'sqlite':
       return t('database.types.sqlite');
+    case 'postgres':
+      return t('database.types.postgres');
   }
 }
 
@@ -115,8 +118,8 @@ function SchemaBrowser({ selected }: { selected: string | undefined }) {
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
   const tables = schema.data?.tables ?? [];
-  const visible = useMemo(() => tables.filter((tb) => tb.name.toLowerCase().includes(search.trim().toLowerCase())), [tables, search]);
-  const current = tables.find((tb) => tb.name === selected) ?? tables[0];
+  const visible = useMemo(() => tables.filter((tb) => tableLabel(tb).toLowerCase().includes(search.trim().toLowerCase())), [tables, search]);
+  const current = tables.find((tb) => tableId(tb) === selected) ?? tables.find((tb) => tb.name === selected) ?? tables[0];
 
   if (schema.isPending) return <Loader />;
   if (schema.isError) return <Alert color="red">{errorMessage(schema.error)}</Alert>;
@@ -145,10 +148,10 @@ function SchemaBrowser({ selected }: { selected: string | undefined }) {
             <ScrollArea.Autosize mah="60vh">
               {visible.map((tb) => (
                 <NavLink
-                  key={tb.name}
-                  label={tb.name}
-                  active={tb.name === current?.name}
-                  onClick={() => void navigate({ to: '/database', search: { table: tb.name } })}
+                  key={tableId(tb)}
+                  label={tableLabel(tb)}
+                  active={tb === current}
+                  onClick={() => void navigate({ to: '/database', search: { table: tableId(tb) } })}
                   rightSection={
                     tb.primaryKey.length === 0 ? (
                       <Tooltip label={t('database.noPrimaryKey')}>

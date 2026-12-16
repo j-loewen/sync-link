@@ -1,8 +1,4 @@
 /** The test world of the sync tests: the sample database, a published profile, anna and her devices. */
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import Database from 'better-sqlite3';
 import { eq } from 'drizzle-orm';
 import { afterEach, expect } from 'vitest';
 import { parseFilter, sendsToClient, templateValues, toWire } from '@sync-link/core';
@@ -12,8 +8,11 @@ import { latestVersion } from '../src/services/profiles';
 import type { LiveOptions } from '../src/live/hub';
 import { FakeDevice } from './fake-device';
 import { client, deviceClient, makeApps } from './helpers';
+import { createTestTarget, TEST_DB, type TestDbType } from '../../../packages/dialects/test/targets';
 
-const SAMPLE = fs.readFileSync(path.resolve(__dirname, '../../../samples/sample.sql'), 'utf8');
+/** The schema of the sample tables: PostgreSQL has them in public, SQLite has no schemas. */
+export const SCHEMA: string | null = TEST_DB === 'postgres' ? 'public' : null;
+export { TEST_DB, type TestDbType };
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -28,7 +27,7 @@ export const col = (name: string, extra: Partial<ProfileTable['columns'][number]
   ...extra,
 });
 export const table = (name: string, columns: ProfileTable['columns'], extra: Partial<ProfileTable> = {}): ProfileTable => ({
-  schema: null,
+  schema: SCHEMA,
   name,
   clientName: name,
   direction: 'twoWay',
@@ -55,21 +54,19 @@ export const TRACKED = ['regions', 'customers', 'work_orders', 'products'];
 
 export type World = Awaited<ReturnType<typeof world>>;
 
-/** Server with the sample database, tracking, a published profile and the user anna (region 1). */
-export async function world({ tables = TABLES, tracked = TRACKED, env = {} as Record<string, string>, live = {} as Partial<LiveOptions> } = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sync-link-pull-'));
-  cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const file = path.join(dir, 'sample.db');
-  const init = new Database(file);
-  init.exec(SAMPLE);
-  init.close();
-
-  const apps = await makeApps({ DB_TYPE: 'sqlite', DB_FILE: file, ...env }, live);
+/**
+ * Server with the sample database (TEST_DB: sqlite or postgres), tracking, a published profile
+ * and the user anna (region 1).
+ */
+export async function world({ tables = TABLES, tracked = TRACKED, env = {} as Record<string, string>, live = {} as Partial<LiveOptions>, extraSql = '' } = {}) {
+  const target = await createTestTarget({ extraSql });
+  cleanups.push(target.close);
+  const apps = await makeApps({ ...target.env, ...env }, live);
   cleanups.push(apps.close);
   const browser = client(apps.admin);
   await browser.setup();
   expect((await browser.put('/api/variables', [{ name: 'region_id', type: 'number' }])).statusCode).toBe(200);
-  if (tracked.length > 0) expect((await browser.post('/api/tracking/install', { tables: tracked.map((name) => ({ name })) })).statusCode).toBe(200);
+  if (tracked.length > 0) expect((await browser.post('/api/tracking/install', { tables: tracked.map((name) => ({ schema: SCHEMA, name })) })).statusCode).toBe(200);
 
   const profile = (await browser.post('/api/profiles', { name: 'Field service' })).json() as ProfileDto;
   const publish = async (list: ProfileTable[], profileId = profile.id) => {
@@ -82,11 +79,7 @@ export async function world({ tables = TABLES, tracked = TRACKED, env = {} as Re
   const anna = (await browser.post('/api/users', { username: 'anna', password: 'password123', variables: { region_id: 1 }, profileId: profile.id })).json() as SyncUserDto;
 
   /** The target database as another application sees it. */
-  const other = new Database(file);
-  other.pragma('foreign_keys = ON');
-  cleanups.push(() => {
-    other.close();
-  });
+  const other = target.sql;
 
   const device = async (clientId = 'tablet-1', pageSize = 500, batchSize = 100) => {
     const http = deviceClient(apps.sync, clientId);
@@ -95,7 +88,7 @@ export async function world({ tables = TABLES, tracked = TRACKED, env = {} as Re
   };
 
   /** What a device of anna must hold now: every pulled table, read directly from the database. */
-  const expected = () => {
+  const expected = async () => {
     const user = apps.db.select().from(syncUsers).where(eq(syncUsers.id, anna.id)).get()!;
     const version = user.profileId ? latestVersion(apps.db, user.profileId) : undefined;
     const values = templateValues({ user, device: null });
@@ -106,15 +99,9 @@ export async function world({ tables = TABLES, tracked = TRACKED, env = {} as Re
       const sent = t.columns.filter((c) => t.primaryKey.includes(c.name) || sendsToClient(c.direction));
       const f = parseFilter(t.filter);
       const where = t.filter === '' ? '' : ` WHERE ${f.sql.join('?')}`;
-      const params = f.variables.map((n) => {
-        const v = values[n] ?? null;
-        return typeof v === 'boolean' ? Number(v) : v;
-      });
-      const rows = other
-        .prepare(`SELECT ${sent.map((c) => `"${c.source}"`).join(', ')} FROM "${t.source.name}"${where}`)
-        .raw()
-        .safeIntegers()
-        .all(...params) as unknown[][];
+      const params = f.variables.map((n) => values[n] ?? null);
+      const from = t.source.schema ? `"${t.source.schema}"."${t.source.name}"` : `"${t.source.name}"`;
+      const rows = await other.raw(`SELECT ${sent.map((c) => `"${c.source}"`).join(', ')} FROM ${from}${where}`, ...params);
       const wire = rows.map((r) => Object.fromEntries(sent.map((c, i) => [c.name, toWire(c.type, r[i])])) as WireRow);
       const key = (row: WireRow) => JSON.stringify(t.primaryKey.map((k) => row[k]));
       out[t.name] = wire.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
@@ -124,8 +111,8 @@ export async function world({ tables = TABLES, tracked = TRACKED, env = {} as Re
   };
 
   /** The device holds exactly the rows (and values) the database has for it. */
-  const expectInSync = (d: FakeDevice) => {
-    const { rows, columns } = expected();
+  const expectInSync = async (d: FakeDevice) => {
+    const { rows, columns } = await expected();
     const actual = d.rows(columns);
     expect(Object.fromEntries(Object.keys(rows).map((t) => [t, actual[t]]))).toEqual(rows);
   };
@@ -133,5 +120,5 @@ export async function world({ tables = TABLES, tracked = TRACKED, env = {} as Re
   /** The database's change counter. */
   const version = async () => (await browser.get('/api/tracking')).json().version as number;
 
-  return { ...apps, browser, profile, publish, anna, other, device, expected, expectInSync, version, file };
+  return { ...apps, browser, profile, publish, anna, other, target, device, expected, expectInSync, version };
 }

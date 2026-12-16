@@ -12,7 +12,9 @@ The milestone plan is in `docs/roadmap.md`. Work milestone by milestone; each en
 ```sh
 npm install                       # .npmrc sets ignore-scripts; native modules use prebuilt binaries
 npm run dev                       # admin API :3000 + sync API :3001 (tsx watch) + Vite :5173 (proxies /api)
-npm test                          # server tests (vitest, in-memory config DB)
+npm test                          # all tests (vitest, in-memory config DB, SQLite target DB)
+TEST_DB=postgres TEST_DB_HOST=<host> npm test   # + PostgreSQL adapter tests, server sync tests on PostgreSQL
+                                  # (docker-compose.dev-dbs.yml --profile pg on the Docker host; docs/development.md)
 npm run typecheck                 # all workspaces; run before calling work done
 npm run build                     # web + server bundle (apps/server/dist)
 npm run db:generate -w @sync-link/server -- --name <what-changed>
@@ -40,9 +42,10 @@ packages/protocol/ zod schemas + types of the device protocol and admin API (TS 
 packages/core/     pure sync logic shared by server and TS clients: column modes, template variables and
                    filter parsing, profile validation, publishing (buildPublishedSchema), schema diff/apply,
                    wire values (toWire/fromWire), merge (3-way per column, policies, value checks)
-packages/dialects/ one adapter per target database type behind the `Dialect` interface (types.ts);
-                   sqlite/ so far (tracking.ts = change tracking, write.ts = write sessions for pushes).
-                   Tests run against samples/sample.sql
+packages/dialects/ one adapter per target database type behind the `Dialect` interface (types.ts):
+                   sqlite/, postgres/ (each: tracking.ts = change tracking, write.ts = write sessions for pushes).
+                   test/targets.ts = a fresh sample database per test (samples/sample*.sql) and SQL "as
+                   another application"; the server tests use it too (TEST_DB selects the database)
 clients/core/      @sync-link/client-core: SyncClient (the client contract, storage-agnostic), ClientStore
                    interface (store.ts), httpTransport, live.ts (WebSocket with reconnects), MemoryStore;
                    clients/node-sqlite/: SqliteStore; clients/demo-cli/: the demo CLI (cli.ts runCli).
@@ -72,10 +75,15 @@ samples/           sample.sql: sample business database (`npm run sample-db` cre
   All vendor-specific SQL lives in `packages/dialects`; the server talks to the `Dialect` interface.
 - **A broken target database never stops the server**: `TargetDb` (`apps/server/src/target/`) keeps
   the error as status, the web UI shows it, and it retries.
-- **Triggers must never make another application's write fail.** No conflict clauses in trigger
-  bodies (an outer `INSERT OR IGNORE` would apply to them), no dependency on connection state of
-  sync-link; origin goes through `_sl_state` inside sync-link's own transaction (`withOrigin`).
-  `packages/dialects/test/tracking.test.ts` checks it; keep those tests passing for every dialect.
+- **Triggers must never make another application's write fail, nor wait for sync-link.** SQLite: no
+  conflict clauses in trigger bodies (an outer `INSERT OR IGNORE` would apply to them); origin goes
+  through `_sl_state` inside sync-link's own transaction. PostgreSQL: triggers record changes unnumbered
+  (no shared counter row: it would serialize writers and deadlock); sync-link numbers them in commit
+  order (`assignVersions`, SKIP LOCKED) before reading; origin is a transaction-local `set_config`;
+  trigger functions are SECURITY DEFINER. The tracking tests of each dialect check this; keep them passing.
+- **Versions follow visibility.** A device that read changes up to version n must never meet a
+  change with a smaller version later (a long transaction committing after newer ones). Every
+  dialect must guarantee it; the PostgreSQL tracking tests show how it is tested.
 - **Filter variables (`{{user.x}}`) are always bound as parameters**, never concatenated into SQL:
   core's `parseFilter` splits a filter into SQL pieces + variables; dialects join them with placeholders.
 - **A device must be able to continue after any interruption.** The server keeps no per-device progress;
@@ -101,6 +109,6 @@ samples/           sample.sql: sample business database (`npm run sample-db` cre
 ## Environment notes
 
 - Development happens on Windows; **Docker runs on a separate Linux machine** (no docker CLI here).
-  Build and run the image there; test databases for other dialects run there too (reach them with `DB_HOST`).
+  Build and run the image there; test databases for other dialects run there too (`docker-compose.dev-dbs.yml`; tests reach them with `TEST_DB_HOST`).
 - Dev data lives in `apps/server/data/` (git-ignored).
 - Stopping `npm run dev` can leave node processes holding :3000/:3001/:5173 — check with `netstat -ano`.

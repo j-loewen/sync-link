@@ -39,7 +39,13 @@ server retries every 30 seconds.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `DB_TYPE` | — | `sqlite`. More types follow (PostgreSQL, MySQL/MariaDB, SQL Server, Oracle). |
+| `DB_TYPE` | — | `sqlite` or `postgres`. More types follow (MySQL/MariaDB, SQL Server, Oracle). |
 | `DB_FILE` | — | SQLite: path of the database file **inside the container**, e.g. `/target/business.db`. |
-
-Later types add `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` / `DB_URL` and `DB_META_SCHEMA`.
+| `DB_HOST` | — | PostgreSQL: host name or IP address of the database server. |
+| `DB_PORT` | `5432` | PostgreSQL: its port. |
+| `DB_NAME` | — | PostgreSQL: the database. |
+| `DB_USER` | `postgres` | PostgreSQL: the user sync-link signs in as ([permissions](databases.md#the-database-user)). |
+| `DB_PASSWORD` | — | PostgreSQL: its password. |
+| `DB_URL` | — | PostgreSQL: the whole connection as `postgres://user:password@host:port/database?sslmode=...`, instead of the five above. |
+| `DB_SSL` | `off` | PostgreSQL: `on` connects with TLS and verifies the server's certificate; `no-verify` uses TLS without verifying it. |
+| `DB_META_SCHEMA` | `sync_link` | PostgreSQL: the schema of sync-link's own objects (created if missing). |

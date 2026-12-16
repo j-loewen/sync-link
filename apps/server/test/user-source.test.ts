@@ -1,17 +1,12 @@
 import { createHash } from 'node:crypto';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import Database from 'better-sqlite3';
 import bcrypt from 'bcryptjs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { LIVE_CLOSE, type ProfileDto, type SyncUserDto, type UserSourceDto, type UserSourceTest, type VariableDefinition } from '@sync-link/protocol';
 import { hashPassword } from '../src/auth/password';
 import { hashKind, sourceHash, verifyUserPassword } from '../src/auth/password-hashes';
 import { readSourceUsers } from '../src/services/user-source';
+import { createTestTarget } from '../../../packages/dialects/test/targets';
 import { client, deviceClient, makeApps } from './helpers';
-
-const SAMPLE = fs.readFileSync(path.resolve(__dirname, '../../../samples/sample.sql'), 'utf8');
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
 
 describe('password hashes of sync users', () => {
@@ -116,19 +111,13 @@ const QUERY = 'SELECT login AS username, password_hash, full_name AS display_nam
 
 /** Server with the sample database, region_id defined, a profile; the technicians table is the source. */
 async function setup() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sync-link-source-'));
-  const file = path.join(dir, 'sample.db');
-  const init = new Database(file);
-  init.exec(SAMPLE);
-  init.close();
-  const apps = await makeApps({ DB_TYPE: 'sqlite', DB_FILE: file });
+  const target = await createTestTarget();
+  const apps = await makeApps(target.env);
   apps.userSource.signInRefreshMs = 0;
-  const other = new Database(file);
+  const other = target.sql;
+  cleanups.push(target.close, apps.close);
   // Technicians are referenced by work orders; the tests remove some.
-  other.pragma('foreign_keys = OFF');
-  cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }), apps.close, () => {
-    other.close();
-  });
+  await other.run('UPDATE work_orders SET technician_id = NULL');
   const browser = client(apps.admin);
   await browser.setup();
   await browser.put('/api/variables', [{ name: 'region_id', type: 'number' }]);
@@ -204,22 +193,22 @@ describe('the external user source', () => {
     const live = await s.sync.injectWS('/sync/v1/live', { headers: { authorization: `Bearer ${tablet.token()}` } });
     const closed = new Promise<number>((resolve) => live.on('close', (code) => resolve(code)));
 
-    s.other.prepare("UPDATE technicians SET region_id = 2, full_name = 'Anna Berg-Lund' WHERE login = 'ben'").run();
-    s.other.prepare("UPDATE technicians SET active = 0 WHERE login = 'anna'").run();
+    await s.other.run("UPDATE technicians SET region_id = 2, full_name = 'Anna Berg-Lund' WHERE login = 'ben'");
+    await s.other.run("UPDATE technicians SET active = ? WHERE login = 'anna'", false);
     expect((await s.refresh()).lastRefresh).toMatchObject({ ok: true, updated: 2, unchanged: 0 });
     expect(await closed).toBe(LIVE_CLOSE.forbidden);
     expect((await s.login('anna')).statusCode).toBe(403);
     expect(await s.user('ben')).toMatchObject({ displayName: 'Anna Berg-Lund', variables: { region_id: 2 } });
 
-    s.other.prepare("DELETE FROM technicians WHERE login = 'ben'").run();
+    await s.other.run("DELETE FROM technicians WHERE login = 'ben'");
     expect((await s.refresh()).lastRefresh).toMatchObject({ ok: true, disabled: 1 });
     expect(await s.user('ben')).toMatchObject({ enabled: false, missingSince: expect.any(String) });
     expect((await s.login('ben')).statusCode).toBe(403);
 
     // A new technician (and a new password) works on the first sign-in.
-    s.other.prepare("INSERT INTO technicians (id, login, full_name, region_id, password_hash) VALUES (3, 'carl', 'Carl Ny', 1, ?)").run(bcrypt.hashSync('carl-password', 4));
+    await s.other.run("INSERT INTO technicians (id, login, full_name, region_id, password_hash) VALUES (3, 'carl', 'Carl Ny', 1, ?)", bcrypt.hashSync('carl-password', 4));
     expect((await s.login('carl', 'carl-password')).statusCode).toBe(200);
-    s.other.prepare("UPDATE technicians SET active = 1, password_hash = ? WHERE login = 'anna'").run(bcrypt.hashSync('new-password', 4));
+    await s.other.run("UPDATE technicians SET active = ?, password_hash = ? WHERE login = 'anna'", true, bcrypt.hashSync('new-password', 4));
     expect((await s.login('anna', 'new-password')).statusCode).toBe(200);
     expect((await s.user('carl')).profileId).toBe(s.profile.id);
   });
@@ -227,7 +216,7 @@ describe('the external user source', () => {
   it('changes nothing when the query fails or suddenly returns nobody', async () => {
     const s = await setup();
     await s.save();
-    s.other.prepare('DELETE FROM technicians').run();
+    await s.other.run('DELETE FROM technicians');
     expect((await s.refresh()).lastRefresh).toMatchObject({ ok: false, errorCode: 'no_rows' });
     expect((await s.users()).map((u) => u.enabled)).toEqual([true, true]);
 

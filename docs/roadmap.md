@@ -154,7 +154,11 @@ last_seen, blocked) · profiles (draft JSON) · profile_versions (immutable publ
    - Later: tables a filter depends on (subqueries), so a change there loads the dependent table again on
      the devices.
    → After this, the server is complete on SQLite. Deploy it on the Linux Docker host.
-11. **PostgreSQL dialect:** the full test suite runs against PG in `docker-compose.dev-dbs.yml` on the Linux host.
+11. ✅ **PostgreSQL dialect:** the full test suite runs against PG in `docker-compose.dev-dbs.yml` on the Linux host
+    (`TEST_DB=postgres TEST_DB_HOST=<host> npm test`). Tables of every schema; sync-link's objects in their own
+    schema (`DB_META_SCHEMA`). Triggers record changes unnumbered and sync-link numbers them in commit order
+    before reading (no shared counter row, no missed long transactions); SECURITY DEFINER trigger functions;
+    TRUNCATE reloads the table; rows read by a push are locked until it commits; filters run read-only.
 12. **MySQL + MariaDB dialect** (one adapter, version quirks handled inside it).
 13. **MSSQL dialect.**
 14. **Oracle dialect.**

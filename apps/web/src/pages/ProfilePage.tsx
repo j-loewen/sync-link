@@ -34,6 +34,7 @@ import { IssueList } from '../components/profile/IssueList';
 import { PublishModal } from '../components/profile/PublishModal';
 import { TableEditor } from '../components/profile/TableEditor';
 import { useDatabaseSchema, useDatabaseStatus } from '../database';
+import { tableId, tableLabel } from '../lib/format';
 import { clientName, directionText } from '../lib/profile-text';
 import { useDeleteProfile, useProfile, useProfileValidation, useSaveProfile, useSetProfileUsers } from '../profiles';
 import { useUsers, useVariables } from '../users';
@@ -203,7 +204,7 @@ function Editor({ saved, selectedTable }: { saved: ProfileDto; selectedTable: st
                   return (
                     <NavLink
                       key={tb.name}
-                      label={tb.name}
+                      label={tableLabel(tb)}
                       description={directionText(t, tb.direction)}
                       active={tb.name === current?.name}
                       onClick={() => select(tb.name)}
@@ -266,10 +267,11 @@ function AddTable({ dbTables, profileTables, onAdd }: { dbTables: DbTable[]; pro
       leftSection={<IconPlus size={14} />}
       searchable
       nothingFoundMessage={t('profiles.noMoreTables')}
-      data={available.map((d) => ({ value: d.name, label: d.name, disabled: d.primaryKey.length === 0 }))}
+      // A profile holds one table of a name (its editor and issues go by name), whatever the schema.
+      data={available.map((d) => ({ value: tableId(d), label: tableLabel(d), disabled: d.primaryKey.length === 0 || profileTables.some((p) => p.name === d.name) }))}
       value={value}
-      onChange={(name) => {
-        const db = available.find((d) => d.name === name);
+      onChange={(id) => {
+        const db = available.find((d) => tableId(d) === id);
         if (db) onAdd(db);
         setValue(null);
       }}

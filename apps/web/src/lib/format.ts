@@ -20,3 +20,12 @@ export function timeAgo(iso: string | null | undefined): string {
 }
 
 export const dateTime = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString(i18n.language) : '');
+
+interface NamedTable {
+  schema: string | null;
+  name: string;
+}
+/** A table's name as shown: with its schema, unless the database has none or it is PostgreSQL's default (public). */
+export const tableLabel = (t: NamedTable) => (t.schema && t.schema !== 'public' ? `${t.schema}.${t.name}` : t.name);
+/** A table's key in lists and links: schema and name. */
+export const tableId = (t: NamedTable) => (t.schema ? `${t.schema}.${t.name}` : t.name);

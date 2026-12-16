@@ -1,7 +1,23 @@
 import type { DbSchema, DbType, LogicalType, TrackingInfo, WireValue } from '@sync-link/protocol';
 
+/** Connection settings of a PostgreSQL target database. */
+export interface PostgresSettings {
+  type: 'postgres';
+  /** DB_URL (postgres://user:password@host:port/database?...); when set, the other connection fields are not used. */
+  url: string | null;
+  host: string;
+  port: number;
+  database: string;
+  user: string;
+  password: string;
+  /** DB_SSL: off, on (the server's certificate is verified), no-verify. */
+  ssl: 'off' | 'on' | 'no-verify';
+  /** DB_META_SCHEMA: the schema of sync-link's own `_sl_*` objects (created if missing). */
+  metaSchema: string;
+}
+
 /** Connection settings of the target database, from DB_* environment variables. */
-export type DialectSettings = { type: 'sqlite'; file: string };
+export type DialectSettings = { type: 'sqlite'; file: string } | PostgresSettings;
 
 /** A problem with the target database that the admin can fix; `message` says how. */
 export class DialectError extends Error {
@@ -22,7 +38,7 @@ export class DialectError extends Error {
 
 /** A table of the target database. */
 export interface TableRef {
-  /** Null where the database has no schemas (SQLite). */
+  /** Null where the database has no schemas (SQLite); for PostgreSQL null means the connection's current schema. */
   schema: string | null;
   name: string;
 }
@@ -217,10 +233,13 @@ export interface Dialect {
    */
   session<T>(origin: string | null, work: (session: WriteSession) => Promise<T>): Promise<T>;
 
-  /** The change counter and the tables changed after `after`. Never changes anything. */
+  /**
+   * The change counter and the tables changed after `after`. Never changes the database's data
+   * (an adapter may number recorded changes first: sync-link's own objects only).
+   */
   changedSince(after: number): Promise<ChangeSummary>;
 
-  /** sync-link's change tracking objects and their state. Never changes anything. */
+  /** sync-link's change tracking objects and their state. Never changes the database's data (see changedSince). */
   trackingStatus(): Promise<TrackingInfo>;
   /**
    * Tracks a table's changes: creates the base objects if needed, then the table's tracking

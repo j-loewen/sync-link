@@ -8,7 +8,7 @@ The **Database** page of the web UI shows whether the connection works, and ever
 columns, keys and how each column type is synchronized ("sync type"). A table needs a **primary
 key** to be synchronized; tables without one are marked.
 
-Supported so far: **SQLite**. PostgreSQL, MySQL/MariaDB, SQL Server and Oracle follow, one at a time.
+Supported so far: **SQLite** and **PostgreSQL**. MySQL/MariaDB, SQL Server and Oracle follow, one at a time.
 
 ## Sync types
 
@@ -117,4 +117,106 @@ Things to know:
   `recursive_triggers`): devices keep those rows until the table is loaded again.
 - Never drop `_sl_*` objects by hand while their triggers exist: the other applications' writes would
   then fail. Use **Stop tracking** or **Remove from the database** in the web UI; they drop the triggers first.
+
+## PostgreSQL
+
+```env
+DB_TYPE=postgres
+DB_HOST=db.example.lan
+#DB_PORT=5432
+DB_NAME=erp
+DB_USER=sync_link
+DB_PASSWORD=...
+#DB_SSL=off              # on: TLS, the server's certificate is verified; no-verify: TLS without checking it
+#DB_META_SCHEMA=sync_link
+```
+
+or the whole connection as one URL: `DB_URL=postgres://sync_link:...@db.example.lan:5432/erp?sslmode=require`
+(DB_HOST, DB_PORT, DB_NAME, DB_USER and DB_PASSWORD are then not used).
+
+Tables of **every schema** are shown and can be synchronized (except PostgreSQL's own and
+sync-link's). Lists show a table with its schema unless it is `public`. A profile can hold one table
+of a name: two tables of the same name in different schemas cannot be in the same profile.
+
+### The database user
+
+Give sync-link a user of its own. It needs:
+
+- `CONNECT` on the database, and `USAGE` on the schemas of the synchronized tables;
+- `SELECT` on the synchronized tables (and on tables their row filters read); `INSERT`, `UPDATE`,
+  `DELETE` on the tables devices write to, and `USAGE` on the sequences of their identity / serial keys;
+- for change tracking: the `TRIGGER` privilege on the tracked tables (or owning them), and
+  `CREATE` on the database, so sync-link can create its schema (`DB_META_SCHEMA`, default
+  `sync_link`). Or create the schema yourself and give the user `CREATE` and `USAGE` on it, or
+  set `DB_META_SCHEMA` to a schema it may create objects in (for example `public`).
+
+```sql
+CREATE ROLE sync_link LOGIN PASSWORD '...';
+GRANT CONNECT, CREATE ON DATABASE erp TO sync_link;
+GRANT USAGE ON SCHEMA public TO sync_link;
+GRANT SELECT, INSERT, UPDATE, DELETE, TRIGGER ON ALL TABLES IN SCHEMA public TO sync_link;
+GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO sync_link;
+```
+
+The other applications' users need no rights on sync-link's schema: the trigger functions run as
+the user who installed them (`SECURITY DEFINER`).
+
+| Native type | Sync type |
+|---|---|
+| `smallint`, `integer` (`serial`) | `int32` |
+| `bigint` (`bigserial`) | `int64` |
+| `numeric(p,s)`, `money` | `decimal` |
+| `real`, `double precision` | `float` |
+| `boolean` | `bool` |
+| `varchar(n)`, `char(n)` | `string(n)` |
+| `text`, `varchar` without a length, `citext`, `json`, `jsonb`, `xml`, enums | `text` |
+| `date` | `date` |
+| `timestamp`, `timestamptz` | `datetime` |
+| `uuid` | `guid` |
+| `bytea` | `binary` |
+| domains | the sync type of their base type |
+| arrays, ranges, `interval`, `time`, geometric and network types, ... | unsupported |
+
+Identity columns and `serial` columns are assigned by the database (auto in the schema browser).
+Decimals are sent as PostgreSQL writes them, with the column's scale (`24.90`). `timestamptz`
+values are sent in UTC (`2026-12-15T10:00:00Z`); sync-link's own connections use the time zone UTC
+(a setting of those connections only).
+
+### Change tracking in PostgreSQL
+
+**Change tracking** creates these objects; nothing else in the database is changed:
+
+| Object | What it is |
+|---|---|
+| schema `sync_link` (`DB_META_SCHEMA`) | Holds everything below except the triggers. Created if missing; removed again by **Remove from the database** if sync-link created it and it is empty |
+| `_sl_meta` | Installation id, the version of these objects, how far recorded deletes were pruned |
+| `_sl_state`, `_sl_version_seq` | The change counter, and the numbers given to changes |
+| `_sl_tables` | The tracked tables |
+| `_sl_track_<table>` | One row per changed row of the table: its key, the number of its last change, deleted or not, origin, time |
+| `_sl_fn_<table>()` | The trigger function of the table |
+| triggers `_sl_changes` and `_sl_truncate` on the table | AFTER INSERT / UPDATE / DELETE (each row) and AFTER TRUNCATE |
+| `_sl_batches`, `_sl_keys` | Results of the devices' change batches and keys given to rows inserted with temporary keys |
+
+- The triggers record changes **without a number**. sync-link numbers them in the order they
+  become visible, each time before it reads changes (every few seconds while devices are connected
+  live). Changes of a transaction still running are numbered once it commits. So a device never
+  misses a change of a long transaction that commits after newer ones, and the triggers never make
+  writers of different tables wait for each other on a shared counter.
+- The triggers never wait for sync-link: numbering skips rows that a running transaction holds.
+- `TRUNCATE` of a tracked table marks it for reloading: devices load it again.
+- sync-link's own writes carry the device they came from in the setting `sync_link.origin`, set for
+  sync-link's transaction only (`set_config(..., true)`): writes of other applications never carry it.
+- Rows that sync-link changes for a device are locked (`SELECT ... FOR UPDATE`) from reading them to
+  the end of the batch, so no other writer changes them between the merge and the write. A batch
+  waits at most 10 seconds for rows other transactions hold; then the device retries later.
+- A row filter runs in a read-only transaction: a filter that calls a function which writes (such as
+  `nextval`) fails. Filter variables are bound as parameters of unknown type: PostgreSQL takes the
+  type from the column they are compared with. Where it cannot (`{{user.x}} IS NULL`), write a cast:
+  `CAST({{user.x}} AS integer) IS NULL`.
+- Queries of the admin (previews, the user source) and row filters may run 30 seconds at most.
+- A migration that drops and recreates a table loses its triggers: change tracking shows **Triggers
+  missing**; **Repair** it. `ALTER TABLE` keeps them.
+- Disabling triggers (`ALTER TABLE ... DISABLE TRIGGER`, or `session_replication_role = replica` in a
+  session that writes) hides changes from sync-link; change tracking shows disabled triggers as
+  **Triggers missing**.
 
