@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import {
   createProfileSchema,
+  importProfilesSchema,
   previewTableSchema,
   publishProfileSchema,
   saveProfileSchema,
@@ -16,6 +17,7 @@ import { requireAdmin } from '../plugins/auth';
 import { previewTable } from '../services/preview';
 import { checkProfile } from '../services/profile-check';
 import { getVersion, listVersions, publishProfile, restoreVersion } from '../services/profile-versions';
+import { exportProfiles, importProfiles } from '../services/profile-transfer';
 import { createProfile, deleteProfile, getProfile, listProfiles, saveProfile, setProfileUsers } from '../services/profiles';
 import type { LiveHub } from '../live/hub';
 import type { TargetDb } from '../target/target-db';
@@ -31,6 +33,11 @@ export async function profileRoutes(app: FastifyInstance, { db, target, live }: 
 
   app.get('/api/profiles', async () => listProfiles(db));
   app.post('/api/profiles', async (req, reply) => reply.code(201).send(createProfile(db, parse(createProfileSchema, req.body))));
+  /** The saved drafts as a file's content, and back. Importing changes drafts only: nothing to tell devices. */
+  app.get('/api/profiles/export', async () => exportProfiles(db));
+  app.get<IdParams>('/api/profiles/:id/export', async (req) => exportProfiles(db, req.params.id));
+  app.post('/api/profiles/import', async (req) => importProfiles(db, parse(importProfilesSchema, req.body)));
+
   app.get<IdParams>('/api/profiles/:id', async (req) => getProfile(db, req.params.id));
   app.put<IdParams>('/api/profiles/:id', async (req) => saveProfile(db, req.params.id, parse(saveProfileSchema, req.body)));
   app.delete<IdParams>('/api/profiles/:id', async (req, reply) => {

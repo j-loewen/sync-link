@@ -36,6 +36,21 @@ export const profileColumnSchema = z.object({
 });
 export type ProfileColumn = z.infer<typeof profileColumnSchema>;
 
+/**
+ * What happens to rows a device deletes, and which rows count as deleted (SoftDeleteSetting):
+ * - default: the database's setting, if the table has its column
+ * - on: marked as deleted; `column` and `value` null = those of the database's setting
+ * - off: really deleted
+ */
+export const SOFT_DELETE_MODES = ['default', 'on', 'off'] as const;
+export type SoftDeleteMode = (typeof SOFT_DELETE_MODES)[number];
+export const tableSoftDeleteSchema = z.object({
+  mode: z.enum(SOFT_DELETE_MODES),
+  column: z.string().trim().max(128).nullable().default(null),
+  value: z.string().trim().max(200).nullable().default(null),
+});
+export type TableSoftDelete = z.infer<typeof tableSoftDeleteSchema>;
+
 export const profileTableSchema = z.object({
   /** Database schema of the server table (null where the database has none, e.g. SQLite). */
   schema: z.string().max(128).nullable().default(null),
@@ -56,6 +71,8 @@ export const profileTableSchema = z.object({
    * a variable ({{user.id}}) or a literal value. Needed for NOT NULL columns without a default.
    */
   insertDefaults: z.record(z.string(), z.string().max(1000)).default({}),
+  /** Missing: as the database's setting. */
+  softDelete: tableSoftDeleteSchema.optional(),
 });
 export type ProfileTable = z.infer<typeof profileTableSchema>;
 

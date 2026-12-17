@@ -119,6 +119,8 @@ export type SqlValue = FilterParam | bigint | Uint8Array;
 export interface SqlFilter {
   sql: string[];
   params: SqlValue[];
+  /** Leaves out the rows with this value in a column (marked as deleted); empty (NULL) columns stay. */
+  without?: { column: string; value: string | number | boolean };
 }
 
 /** A page of a table's rows in key order, for a device's snapshot. */

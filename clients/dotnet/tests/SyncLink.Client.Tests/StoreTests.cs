@@ -29,6 +29,7 @@ namespace SyncLink.Client.Tests
                 Col("picture", "binary"),
                 Col("seen", "datetime"),
                 Col("due", "date"),
+                Col("opens", "time"),
                 Col("ref", "guid"),
                 Col("big", "decimal"),
             },
@@ -62,8 +63,8 @@ namespace SyncLink.Client.Tests
             var items = Items();
             await Migrate(s, new DeviceSchema(), new CreateTableOp { Table = items });
             var big = Row(("id", "9007199254740993"), ("label", "Größe 😀"), ("active", true), ("price", "24.95"), ("weight", 1.5), ("picture", "AAEC/w=="),
-                ("seen", "2026-12-15T10:00:00.123+01:00"), ("due", "2026-12-20"), ("ref", "6f1c2a7e-3b0d-4c47-9a51-0d6f7b2e9c11"), ("big", "123456789012345678901234567890.123456789"));
-            var small = Row(("id", 2L), ("label", null), ("active", false), ("price", null), ("weight", null), ("picture", null), ("seen", null), ("due", null), ("ref", null), ("big", null));
+                ("seen", "2026-12-15T10:00:00.123+01:00"), ("due", "2026-12-20"), ("opens", "08:30:00.25"), ("ref", "6f1c2a7e-3b0d-4c47-9a51-0d6f7b2e9c11"), ("big", "123456789012345678901234567890.123456789"));
+            var small = Row(("id", 2L), ("label", null), ("active", false), ("price", null), ("weight", null), ("picture", null), ("seen", null), ("due", null), ("opens", null), ("ref", null), ("big", null));
             await s.TransactionAsync(async tx =>
             {
                 await tx.PutRowAsync(items, big);

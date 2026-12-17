@@ -1,9 +1,10 @@
-import { Alert, Anchor, Badge, Button, Card, Group, Loader, Select, Stack, Switch, Table, Text, Title, Tooltip } from '@mantine/core';
+import { Alert, Anchor, Badge, Button, Group, Loader, Select, Stack, Switch, Table, Text, Title, Tooltip } from '@mantine/core';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { SYNC_LOG_KINDS, type SyncLogEntryDto, type SyncLogKind } from '@sync-link/protocol';
 import { errorMessage } from '../api';
+import { FillPage, Scroll, TableCard } from '../components/Fill';
 import { dateTime, timeAgo } from '../lib/format';
 import { useSyncLog, type SyncLogFilter } from '../monitoring';
 import { useDevices } from '../users';
@@ -18,7 +19,7 @@ export function SyncLogPage({ filter }: { filter: SyncLogFilter }) {
   const entries = log.data?.pages.flatMap((p) => p.entries) ?? [];
 
   return (
-    <Stack>
+    <FillPage>
       <Title order={2}>{t('nav.syncLog')}</Title>
       <Text size="sm" c="dimmed" maw={760}>
         {t('syncLog.intro')}
@@ -45,7 +46,7 @@ export function SyncLogPage({ filter }: { filter: SyncLogFilter }) {
         />
         <Switch label={t('syncLog.errorsOnly')} checked={filter.errors ?? false} onChange={(e) => setFilter({ errors: e.currentTarget.checked || undefined })} mb={8} />
       </Group>
-      <Card withBorder>
+      <TableCard>
         {log.isPending ? (
           <Loader />
         ) : log.isError ? (
@@ -55,9 +56,9 @@ export function SyncLogPage({ filter }: { filter: SyncLogFilter }) {
             {t('syncLog.none')}
           </Text>
         ) : (
-          <Stack>
-            <Table.ScrollContainer minWidth={860}>
-              <Table verticalSpacing={5} highlightOnHover>
+          <Scroll>
+            <Stack>
+              <Table verticalSpacing={5} highlightOnHover stickyHeader miw={860}>
                 <Table.Thead>
                   <Table.Tr>
                     <Table.Th>{t('syncLog.time')}</Table.Th>
@@ -121,18 +122,18 @@ export function SyncLogPage({ filter }: { filter: SyncLogFilter }) {
                   ))}
                 </Table.Tbody>
               </Table>
-            </Table.ScrollContainer>
-            {log.hasNextPage && (
-              <Group>
-                <Button variant="default" loading={log.isFetchingNextPage} onClick={() => void log.fetchNextPage()}>
-                  {t('syncLog.more')}
-                </Button>
-              </Group>
-            )}
-          </Stack>
+              {log.hasNextPage && (
+                <Group>
+                  <Button variant="default" loading={log.isFetchingNextPage} onClick={() => void log.fetchNextPage()}>
+                    {t('syncLog.more')}
+                  </Button>
+                </Group>
+              )}
+            </Stack>
+          </Scroll>
         )}
-      </Card>
-    </Stack>
+      </TableCard>
+    </FillPage>
   );
 }
 

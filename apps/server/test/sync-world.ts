@@ -100,8 +100,9 @@ export async function world({ tables = TABLES, tracked = TRACKED, env = {} as Re
       if (!sendsToClient(t.direction)) continue;
       const sent = t.columns.filter((c) => t.primaryKey.includes(c.name) || sendsToClient(c.direction));
       const f = parseFilter(t.filter);
-      const where = t.filter === '' ? '' : ` WHERE ${f.sql.join('?')}`;
-      const params = f.variables.map((n) => values[n] ?? null);
+      const conditions = [...(t.filter === '' ? [] : [`(${f.sql.join('?')})`]), ...(t.softDelete ? [`("${t.softDelete.column}" IS NULL OR "${t.softDelete.column}" <> ?)`] : [])];
+      const where = conditions.length === 0 ? '' : ` WHERE ${conditions.join(' AND ')}`;
+      const params = [...f.variables.map((n) => values[n] ?? null), ...(t.softDelete ? [t.softDelete.value] : [])];
       const from = t.source.schema ? `"${t.source.schema}"."${t.source.name}"` : `"${t.source.name}"`;
       const rows = await other.raw(`SELECT ${sent.map((c) => `"${c.source}"`).join(', ')} FROM ${from}${where}`, ...params);
       const wire = rows.map((r) => Object.fromEntries(sent.map((c, i) => [c.name, toWire(c.type, r[i])])) as WireRow);

@@ -16,6 +16,8 @@ describe('config', () => {
     expect(loadConfig({}).livePollMs).toBe(2000);
     expect(loadConfig({ LIVE_POLL_SECONDS: '0.25' }).livePollMs).toBe(250);
     expect(() => loadConfig({ LIVE_POLL_SECONDS: '0' })).toThrow(/LIVE_POLL_SECONDS/);
+    expect(loadConfig({}).liveCheckMs).toBe(300_000);
+    expect(() => loadConfig({ LIVE_CHECK_SECONDS: '1' })).toThrow(/LIVE_CHECK_SECONDS/);
     expect(loadConfig({}).syncLogDays).toBe(30);
     expect(loadConfig({ TRACKING_KEEP_DAYS: '7' }).trackingKeepDays).toBe(7);
     expect(() => loadConfig({ SYNC_LOG_DAYS: '1.5' })).toThrow(/SYNC_LOG_DAYS/);

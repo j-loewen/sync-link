@@ -25,6 +25,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { VARIABLE_TYPES, type VariableDefinition, type VariableValue } from '@sync-link/protocol';
 import { errorMessage } from '../api';
+import { FillPage, fillClasses, Scroll, TableCard } from '../components/Fill';
 import { VariableInput } from '../components/VariableInput';
 import { timeAgo } from '../lib/format';
 import { useProfiles } from '../profiles';
@@ -34,25 +35,25 @@ import { UserSourcePanel } from './UserSourcePanel';
 export function UsersPage() {
   const { t } = useTranslation();
   return (
-    <Stack>
+    <FillPage>
       <Title order={2}>{t('nav.users')}</Title>
-      <Tabs defaultValue="users" keepMounted={false}>
+      <Tabs defaultValue="users" keepMounted={false} className={fillClasses.fill}>
         <Tabs.List mb="md">
           <Tabs.Tab value="users">{t('users.tabUsers')}</Tabs.Tab>
           <Tabs.Tab value="variables">{t('users.tabVariables')}</Tabs.Tab>
           <Tabs.Tab value="source">{t('users.tabSource')}</Tabs.Tab>
         </Tabs.List>
-        <Tabs.Panel value="users">
+        <Tabs.Panel value="users" className={fillClasses.fill}>
           <UserList />
         </Tabs.Panel>
-        <Tabs.Panel value="variables">
+        <Tabs.Panel value="variables" className={fillClasses.scroll}>
           <VariablesEditor />
         </Tabs.Panel>
-        <Tabs.Panel value="source">
+        <Tabs.Panel value="source" className={fillClasses.scroll}>
           <UserSourcePanel />
         </Tabs.Panel>
       </Tabs>
-    </Stack>
+    </FillPage>
   );
 }
 
@@ -64,7 +65,7 @@ function UserList() {
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
   return (
-    <Stack>
+    <Stack className={fillClasses.fill}>
       <Group justify="space-between">
         <Text size="sm" c="dimmed" maw={640}>
           {t('users.intro')}
@@ -73,7 +74,7 @@ function UserList() {
           {t('users.add')}
         </Button>
       </Group>
-      <Card withBorder>
+      <TableCard>
         {users.isPending ? (
           <Loader />
         ) : users.isError ? (
@@ -83,8 +84,8 @@ function UserList() {
             {t('users.none')}
           </Text>
         ) : (
-          <Table.ScrollContainer minWidth={560}>
-            <Table highlightOnHover verticalSpacing={6}>
+          <Scroll>
+            <Table highlightOnHover verticalSpacing={6} stickyHeader miw={560}>
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th>{t('users.username')}</Table.Th>
@@ -143,9 +144,9 @@ function UserList() {
                 ))}
               </Table.Tbody>
             </Table>
-          </Table.ScrollContainer>
+          </Scroll>
         )}
-      </Card>
+      </TableCard>
       <CreateUserModal opened={creating} onClose={() => setCreating(false)} />
     </Stack>
   );

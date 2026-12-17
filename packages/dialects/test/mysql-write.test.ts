@@ -95,7 +95,7 @@ describe.skipIf(!server)('mysql: write sessions', () => {
   });
 
   it("stores every logical type its database's way", async () => {
-    const { d, sql } = await setUp('CREATE TABLE kinds (id INT PRIMARY KEY, flag BOOLEAN, bit BIT(1), at DATETIME(3), stamp TIMESTAMP(3) NULL, big BIGINT);');
+    const { d, sql } = await setUp('CREATE TABLE kinds (id INT PRIMARY KEY, flag BOOLEAN, bit BIT(1), at DATETIME(3), stamp TIMESTAMP(3) NULL, big BIGINT, t TIME);');
     await d.session('dev', async (s) => {
       await s.insert(
         products,
@@ -111,12 +111,13 @@ describe.skipIf(!server)('mysql: write sessions', () => {
           v('at', { kind: 'datetime' }, '2026-12-15T12:30:00.250+02:00'),
           v('stamp', { kind: 'datetime' }, '2026-12-15T10:30:00.250Z'),
           v('big', int, '9007199254740993'),
+          v('t', { kind: 'time' }, '08:30:00'),
         ],
         ['id'],
       );
     });
     expect(await sql.raw(`SELECT price, stock, picture FROM products WHERE sku = 'BIN-1'`)).toEqual([['1.50', 7, Buffer.from([0, 1, 2])]]);
-    expect(await sql.raw(`SELECT flag, IF(bit = 1, 'set', 'clear'), at, stamp, big FROM kinds`)).toEqual([[1, 'set', '2026-12-15 10:30:00.250', '2026-12-15 10:30:00.250', 9007199254740993n]]);
+    expect(await sql.raw(`SELECT flag, IF(bit = 1, 'set', 'clear'), at, stamp, big, t FROM kinds`)).toEqual([[1, 'set', '2026-12-15 10:30:00.250', '2026-12-15 10:30:00.250', 9007199254740993n, '08:30:00']]);
   });
 
   it('undoes only the change the database refuses', async () => {

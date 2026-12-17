@@ -183,6 +183,62 @@ namespace SyncLink.Client.Tests
             await d.World.ExpectInSyncAsync(d.Client);
         }, pageSize: 1);
 
+        private static string Order(int n) => $"d00d0000-0000-4000-8000-{n:D12}";
+
+        [Theory]
+        [MemberData(nameof(Stores))]
+        public Task FollowsFiltersThatDependOnOtherTablesThroughInterruptions(string store) => Run(store, async d =>
+        {
+            for (var i = 0; i < 6; i++) d.World.Exec($"INSERT INTO work_orders (id, customer_id, status) VALUES ('{Order(i)}', 3, 'open')");
+            await d.Client.SyncAsync();
+            await d.World.ExpectInSyncAsync(d.Client);
+            int KeyRequests() => d.Net.Calls.Count(c => c == "/sync/v1/keys");
+            var before = KeyRequests();
+            Assert.Empty((await d.Client.SyncAsync()).ChangedTables);
+            Assert.Equal(before, KeyRequests());
+
+            // The orders stay as they are, their customers change region.
+            d.World.Exec("UPDATE customers SET region_id = 2 WHERE id = 1; UPDATE customers SET region_id = 1 WHERE id = 3;");
+            foreach (var (path, afterServer, skip) in new[] { ("check", true, 0), ("keys", false, 0), ("keys", true, 0), ("snapshot", true, 0), ("snapshot", false, 1) })
+            {
+                d.Net.Fail("/sync/v1/" + path, afterServer, skip);
+                Assert.Equal("offline", (await Assert.ThrowsAsync<SyncException>(() => d.Client.SyncAsync())).Code);
+            }
+            var report = await d.Client.SyncAsync();
+            Assert.Empty(report.Loaded);
+            Assert.Equal(new[] { "work_orders" }, report.ChangedTables);
+            Assert.Equal(7, (await d.Client.RowsAsync("work_orders")).Count);
+            await d.World.ExpectInSyncAsync(d.Client);
+            var after = KeyRequests();
+            await d.Client.SyncAsync();
+            Assert.Equal(after, KeyRequests());
+        }, pageSize: 2);
+
+        [Theory]
+        [MemberData(nameof(Stores))]
+        public Task KeepsWhatTheAppChangesWhileItsRowsAreChecked(string store) => Run(store, async d =>
+        {
+            d.World.Exec($"INSERT INTO work_orders (id, customer_id, status) VALUES ('{Order(1)}', 1, 'open'), ('{Order(2)}', 2, 'open')");
+            await d.Client.SyncAsync();
+            var added = "11111111-2222-4333-8444-555555555555";
+            d.World.Exec("UPDATE customers SET region_id = 2 WHERE id = 1");
+            d.Net.Before("/sync/v1/keys", async () =>
+            {
+                await d.Client.UpdateAsync("work_orders", new { id = Order(1) }, new { status = "done" });
+                await d.Client.DeleteAsync("work_orders", new { id = Order(2) });
+                await d.Client.InsertAsync("work_orders", new { id = added, customer_id = 2, status = "new", updated_at = new DateTime(2026, 12, 15, 8, 0, 0) });
+            });
+            await d.Client.SyncAsync();
+            Assert.Equal(new[] { added + " new", Order(1) + " done" }, (await d.Client.RowsAsync("work_orders")).Select(r => $"{r["id"]} {r["status"]}").OrderBy(s => s, StringComparer.Ordinal));
+            Assert.Equal(3, await d.Client.PendingChangesAsync());
+
+            await d.Client.SyncAsync();
+            Assert.Equal(0, await d.Client.PendingChangesAsync());
+            Assert.Equal(added, Assert.Single(await d.Client.RowsAsync("work_orders"))["id"]);
+            Assert.Equal(0L, d.World.Scalar($"SELECT count(*) FROM work_orders WHERE id = '{Order(2)}'"));
+            await d.World.ExpectInSyncAsync(d.Client);
+        });
+
         [Theory]
         [MemberData(nameof(Stores))]
         public Task SettlesConflictsByPolicyAndHoldsTheServerRow(string store) => Run(store, async d =>

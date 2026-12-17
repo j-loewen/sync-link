@@ -4,9 +4,8 @@ import {
   Alert,
   Anchor,
   Badge,
+  Box,
   Button,
-  Card,
-  Grid,
   Group,
   Loader,
   Menu,
@@ -24,27 +23,29 @@ import {
 } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
-import { IconAlertTriangle, IconArrowLeft, IconDots, IconHistory, IconPencil, IconPlus, IconSend, IconTrash, IconUsers } from '@tabler/icons-react';
+import { IconActivity, IconAlertTriangle, IconArrowLeft, IconDots, IconDownload, IconHistory, IconPencil, IconPlus, IconSend, IconTrash, IconUsers } from '@tabler/icons-react';
 import { Link, useBlocker, useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import type { DbTable, ProfileDto, ProfileTable } from '@sync-link/protocol';
 import { errorMessage } from '../api';
 import { ConfirmModal } from '../components/ConfirmModal';
+import { Fill, FillPage, fillClasses, ListPanel, SplitPanels } from '../components/Fill';
 import { HistoryModal } from '../components/profile/HistoryModal';
 import { IssueList } from '../components/profile/IssueList';
 import { PublishModal } from '../components/profile/PublishModal';
 import { TableEditor, type TableTab } from '../components/profile/TableEditor';
-import { useDatabaseSchema, useDatabaseStatus } from '../database';
+import { useDatabaseSchema, useDatabaseStatus, useSoftDelete } from '../database';
 import { tableId, tableLabel } from '../lib/format';
 import { clientName, directionText } from '../lib/profile-text';
-import { useDeleteProfile, useProfile, useProfileValidation, useSaveProfile, useSetProfileUsers } from '../profiles';
+import { useDeleteProfile, useExportProfiles, useOutdatedProfile, useProfile, useProfileValidation, useSaveProfile, useSetProfileUsers } from '../profiles';
+import { needsTracking, useInstallTracking, useTracking } from '../tracking';
 import { useUsers, useVariables } from '../users';
 
 export function ProfilePage({ profileId, table }: { profileId: string; table: string | undefined }) {
   const { t } = useTranslation();
   const profile = useProfile(profileId);
   return (
-    <Stack>
+    <FillPage>
       <Anchor component={Link} to="/profiles" size="sm">
         <Group gap={4}>
           <IconArrowLeft size={14} />
@@ -58,7 +59,7 @@ export function ProfilePage({ profileId, table }: { profileId: string; table: st
       ) : (
         <Editor key={profile.data.id} saved={profile.data} selectedTable={table} />
       )}
-    </Stack>
+    </FillPage>
   );
 }
 
@@ -74,6 +75,7 @@ function Editor({ saved, selectedTable }: { saved: ProfileDto; selectedTable: st
   const status = useDatabaseStatus();
   const schema = useDatabaseSchema(status.data?.state === 'connected');
   const variables = useVariables();
+  const softDelete = useSoftDelete();
   const [draft, setDraft] = useState<Draft>(() => toDraft(saved));
   const dirty = JSON.stringify(draft) !== JSON.stringify(toDraft(saved));
   const [publishing, setPublishing] = useState(false);
@@ -115,7 +117,7 @@ function Editor({ saved, selectedTable }: { saved: ProfileDto; selectedTable: st
   const general = issues.filter((i) => !i.table);
 
   return (
-    <Stack>
+    <Fill>
       <Group justify="space-between" align="flex-start">
         <Stack gap={4} style={{ minWidth: 0, flex: 1 }}>
           <Group gap={6} wrap="nowrap">
@@ -175,7 +177,7 @@ function Editor({ saved, selectedTable }: { saved: ProfileDto; selectedTable: st
               {t('publish.open')}
             </Button>
           </Tooltip>
-          <ProfileMenu profile={saved} onEdit={() => setEditing(true)} onHistory={() => setHistory(true)} />
+          <ProfileMenu profile={saved} tables={draft} connected={status.data?.state === 'connected'} dirty={dirty} onEdit={() => setEditing(true)} onHistory={() => setHistory(true)} />
         </Group>
       </Group>
       {save.isError && <Alert color="red">{errorMessage(save.error)}</Alert>}
@@ -190,62 +192,59 @@ function Editor({ saved, selectedTable }: { saved: ProfileDto; selectedTable: st
         </Alert>
       )}
 
-      <Grid gap="md">
-        <Grid.Col span={{ base: 12, md: 3 }}>
-          <Card withBorder p="xs">
-            <Stack gap="xs">
-              <AddTable dbTables={dbTables} profileTables={draft} onAdd={addTable} />
-              {draft.length === 0 && (
-                <Text size="sm" c="dimmed" p="xs">
-                  {t('profiles.noTables')}
-                </Text>
-              )}
-              <div>
-                {draft.map((tb) => {
-                  const own = issues.filter((i) => i.table === tb.name);
-                  const err = own.some((i) => i.severity === 'error');
-                  return (
-                    <NavLink
-                      key={tb.name}
-                      label={tableLabel(tb)}
-                      description={directionText(t, tb.direction)}
-                      active={tb.name === current?.name}
-                      onClick={() => select(tb.name)}
-                      rightSection={
-                        own.length > 0 && (
-                          <Badge size="xs" circle color={err ? 'red' : 'orange'}>
-                            {own.length}
-                          </Badge>
-                        )
-                      }
-                    />
-                  );
-                })}
-              </div>
-            </Stack>
-          </Card>
-        </Grid.Col>
-        <Grid.Col span={{ base: 12, md: 9 }}>
-          {current && (
-            <Stack>
+      <SplitPanels
+        list={
+          <ListPanel header={<AddTable dbTables={dbTables} profileTables={draft} onAdd={addTable} />} selected={current?.name}>
+            {draft.length === 0 && (
+              <Text size="sm" c="dimmed" p="xs">
+                {t('profiles.noTables')}
+              </Text>
+            )}
+            {draft.map((tb) => {
+              const own = issues.filter((i) => i.table === tb.name);
+              const err = own.some((i) => i.severity === 'error');
+              return (
+                <NavLink
+                  key={tb.name}
+                  label={tableLabel(tb)}
+                  description={directionText(t, tb.direction)}
+                  active={tb.name === current?.name}
+                  onClick={() => select(tb.name)}
+                  rightSection={
+                    own.length > 0 && (
+                      <Badge size="xs" circle color={err ? 'red' : 'orange'}>
+                        {own.length}
+                      </Badge>
+                    )
+                  }
+                />
+              );
+            })}
+          </ListPanel>
+        }
+      >
+        {current && (
+          <Fill>
+            <Box className={`${fillClasses.scroll} ${fillClasses.limited}`} display={issues.some((i) => i.table === current.name) ? undefined : 'none'}>
               <IssueList issues={issues.filter((i) => i.table === current.name)} />
-              <TableEditor
-                key={current.name}
-                table={current}
-                dbTable={dbTables.find((d) => d.name === current.name && d.schema === current.schema)}
-                connected={status.data?.state === 'connected'}
-                variables={variables.data ?? []}
-                issues={issues.filter((i) => i.table === current.name)}
-                tab={tab}
-                onTab={setTab}
-                onChange={(next) => updateTable(current.name, next)}
-                onRemove={() => removeTable(current.name)}
-              />
-            </Stack>
-          )}
-        </Grid.Col>
-      </Grid>
-    </Stack>
+            </Box>
+            <TableEditor
+              key={current.name}
+              table={current}
+              dbTable={dbTables.find((d) => d.name === current.name && d.schema === current.schema)}
+              connected={status.data?.state === 'connected'}
+              variables={variables.data ?? []}
+              softDelete={softDelete.data?.setting}
+              issues={issues.filter((i) => i.table === current.name)}
+              tab={tab}
+              onTab={setTab}
+              onChange={(next) => updateTable(current.name, next)}
+              onRemove={() => removeTable(current.name)}
+            />
+          </Fill>
+        )}
+      </SplitPanels>
+    </Fill>
   );
 }
 
@@ -376,6 +375,7 @@ function EditProfileForm({ profile, onDone }: { profile: ProfileDto; onDone: () 
 /** Which version devices get, and whether the draft has changed since. */
 function PublishedBadges({ profile }: { profile: ProfileDto }) {
   const { t } = useTranslation();
+  const outdated = useOutdatedProfile();
   if (!profile.published) {
     return (
       <Badge color="gray" variant="outline">
@@ -388,7 +388,7 @@ function PublishedBadges({ profile }: { profile: ProfileDto }) {
       <Badge color="teal" variant="outline">
         {t('publish.version', { version: profile.published.version })}
       </Badge>
-      {profile.published.draftChanged && (
+      {(profile.published.draftChanged || outdated(profile.id)) && (
         <Badge color="orange" variant="outline">
           {t('publish.draftChanged')}
         </Badge>
@@ -397,9 +397,64 @@ function PublishedBadges({ profile }: { profile: ProfileDto }) {
   );
 }
 
-function ProfileMenu({ profile, onEdit, onHistory }: { profile: ProfileDto; onEdit: () => void; onHistory: () => void }) {
+/** Tracks every table of the profile (as it is edited now) that needs it. */
+function TrackTablesItem({ tables, connected }: { tables: ProfileTable[]; connected: boolean }) {
+  const { t } = useTranslation();
+  const overview = useTracking(connected);
+  const install = useInstallTracking();
+  // The database's own spelling of the names is used, as the server compares them without case.
+  const id = (x: { schema: string | null; name: string }) => `${x.schema ?? ''}.${x.name}`.toLowerCase();
+  const used = new Set(tables.map(id));
+  const missing = (overview.data?.tables ?? []).filter((x) => used.has(id(x)) && needsTracking(x));
+  const repairs = missing.filter((x) => x.state !== 'not_tracked').length;
+
+  const run = async () => {
+    // Many tables take a while. The promise also settles after the page was left.
+    const notification = notifications.show({ loading: true, autoClose: false, withCloseButton: false, message: t('profiles.trackingTables', { count: missing.length }) });
+    const done = { id: notification, loading: false, autoClose: 5000, withCloseButton: true };
+    try {
+      await install.mutateAsync(missing.map((x) => ({ schema: x.schema, name: x.name })));
+      notifications.update({ ...done, color: 'teal', message: t('profiles.tablesTracked', { count: missing.length }) });
+    } catch (err) {
+      notifications.update({ ...done, autoClose: false, color: 'red', message: errorMessage(err) });
+    }
+  };
+
+  const hint = !connected
+    ? t('tracking.noDatabase')
+    : overview.isError
+      ? errorMessage(overview.error)
+      : overview.data && tables.length > 0 && missing.length === 0
+        ? t('profiles.allTablesTracked')
+        : repairs > 0
+          ? t('profiles.trackRepairs', { count: repairs })
+          : null;
+  return (
+    <Menu.Item leftSection={<IconActivity size={16} />} disabled={!connected || missing.length === 0 || install.isPending} onClick={() => void run()}>
+      {missing.length > 0 ? t('profiles.trackTables', { count: missing.length }) : t('profiles.trackTablesNone')}
+      {hint && (
+        <Text size="xs" maw={260}>
+          {hint}
+        </Text>
+      )}
+    </Menu.Item>
+  );
+}
+
+interface ProfileMenuProps {
+  profile: ProfileDto;
+  /** The tables as they are edited now. */
+  tables: ProfileTable[];
+  connected: boolean;
+  dirty: boolean;
+  onEdit: () => void;
+  onHistory: () => void;
+}
+
+function ProfileMenu({ profile, tables, connected, dirty, onEdit, onHistory }: ProfileMenuProps) {
   const { t } = useTranslation();
   const remove = useDeleteProfile();
+  const exporting = useExportProfiles();
   const navigate = useNavigate();
   const [asking, setAsking] = useState(false);
   return (
@@ -416,6 +471,16 @@ function ProfileMenu({ profile, onEdit, onHistory }: { profile: ProfileDto; onEd
           </Menu.Item>
           <Menu.Item leftSection={<IconHistory size={16} />} onClick={onHistory}>
             {t('history.title')}
+          </Menu.Item>
+          <TrackTablesItem tables={tables} connected={connected} />
+          {/* The file holds the saved draft: unsaved changes would be missing in it. */}
+          <Menu.Item
+            leftSection={<IconDownload size={16} />}
+            disabled={dirty}
+            onClick={() => exporting.mutate(profile, { onError: (err) => notifications.show({ color: 'red', message: errorMessage(err) }) })}
+          >
+            {t('profiles.export')}
+            {dirty && <Text size="xs">{t('publish.saveFirst')}</Text>}
           </Menu.Item>
           <Menu.Item color="red" leftSection={<IconTrash size={16} />} onClick={() => setAsking(true)}>
             {t('profiles.delete')}

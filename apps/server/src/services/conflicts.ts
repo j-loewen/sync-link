@@ -33,10 +33,10 @@ function toDto(c: ConflictRow, username: string | null, deviceName: string | nul
     table: { schema: c.tableSchema, name: c.tableName },
     deviceTable: c.deviceTable,
     key: Object.fromEntries(c.key.map((k) => [k.column, k.value])) as WireRow,
-    column: c.column?.name ?? null,
+    column: c.kind === 'update' ? (c.column?.name ?? null) : null,
     baseValue: c.baseValue ?? null,
     serverValue: c.serverValue ?? null,
-    deviceValue: c.deviceValue ?? null,
+    deviceValue: c.kind === 'update' ? (c.deviceValue ?? null) : null,
     user: c.userId && username !== null ? { id: c.userId, username } : null,
     device: c.deviceId && deviceName !== null ? { id: c.deviceId, name: deviceName } : null,
   };
@@ -44,7 +44,7 @@ function toDto(c: ConflictRow, username: string | null, deviceName: string | nul
 
 /**
  * Decides an open conflict. `server`: the row stays as it is. `device`: the device's value is
- * written now (or the row deleted), as a change every device gets, the one that made it too.
+ * written now (or the row deleted, or marked as deleted), as a change every device gets, the one that made it too.
  */
 export async function resolveConflict(db: Db, target: TargetDb, id: string, use: 'server' | 'device'): Promise<ConflictDto> {
   const c = db.select().from(conflicts).where(eq(conflicts.id, id)).get();
@@ -60,8 +60,10 @@ export async function resolveConflict(db: Db, target: TargetDb, id: string, use:
           throw conflict('The row was deleted meanwhile: its device value cannot be used', 'row_gone');
         }
         try {
-          if (c.kind === 'delete') await s.change(() => s.delete(table, row.key));
-          else await s.change(() => s.update(table, row.key, [{ column: c.column!.name, type: c.column!.type, value: c.deviceValue ?? null }]));
+          const { column } = c;
+          // A delete with a column marks the row as deleted.
+          if (column) await s.change(() => s.update(table, row.key, [{ column: column.name, type: column.type, value: c.deviceValue ?? null }]));
+          else await s.change(() => s.delete(table, row.key));
         } catch (err) {
           if (err instanceof DialectError && err.code === 'write_failed') throw conflict(`The database refused it: ${err.message}`, 'write_failed');
           throw err;

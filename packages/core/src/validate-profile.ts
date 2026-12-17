@@ -1,5 +1,6 @@
-import { DEVICE_META_PREFIX, type DbColumn, type DbSchema, type DbTable, type ProfileIssue, type ProfileTable } from '@sync-link/protocol';
+import { DEVICE_META_PREFIX, type DbColumn, type DbSchema, type DbTable, type ProfileIssue, type ProfileTable, type SoftDeleteSetting } from '@sync-link/protocol';
 import { acceptsFromClient, allowedModes, effectiveDirection } from './modes';
+import { resolveSoftDelete } from './soft-delete';
 import { availableVariables, findVariables, parseFilter } from './template';
 
 /** Names on the device must work in every local database: plain identifiers. */
@@ -13,13 +14,15 @@ export interface ValidateInput {
   database: DbSchema | null;
   /** Names of the defined user variables. */
   userVariables: readonly string[];
+  /** The database's setting for deleted rows. */
+  softDelete?: SoftDeleteSetting | null;
 }
 
 /**
  * Checks a profile. Errors make it unusable (publishing is refused); warnings point at things
  * that work, but maybe not as intended. Pure: the same input always gives the same issues.
  */
-export function validateProfile({ tables, database, userVariables }: ValidateInput): ProfileIssue[] {
+export function validateProfile({ tables, database, userVariables, softDelete = null }: ValidateInput): ProfileIssue[] {
   const issues: ProfileIssue[] = [];
   const add = (severity: ProfileIssue['severity'], code: string, message: string, at: { table?: string; column?: string; params?: Record<string, string> } = {}) =>
     issues.push({ severity, code, message, ...at });
@@ -91,6 +94,15 @@ export function validateProfile({ tables, database, userVariables }: ValidateInp
       continue;
     }
     checkAgainstDatabase(t, dbTable, profileTables, add);
+    const { problem } = resolveSoftDelete(t, dbTable, softDelete);
+    if (problem) {
+      const { code, column, value } = problem;
+      const message =
+        code === 'soft_delete_column'
+          ? `Rows of ${t.name} cannot be marked as deleted in ${column || 'a column that is not chosen'}: it must be an ordinary column of the table with a boolean, number or text`
+          : `"${value}" is not a value of ${column}: rows of ${t.name} cannot be marked as deleted with it`;
+      add('error', code, message, { ...at, params: { column, value } });
+    }
   }
   return issues;
 }
@@ -138,10 +150,6 @@ function checkAgainstDatabase(t: ProfileTable, dbTable: DbTable, profileTables: 
         });
       }
     }
-    const pk = dbTable.primaryKey.map((n) => dbColumns.get(n));
-    if (pk.length === 1 && pk[0]?.autoIncrement) {
-      add('warning', 'server_assigned_key', `The database assigns the keys of ${t.name}: rows inserted on a device get their final key when they are synchronized`, at);
-    }
   }
   for (const column of Object.keys(t.insertDefaults)) {
     const db = dbColumns.get(column);
@@ -161,6 +169,12 @@ function checkAgainstDatabase(t: ProfileTable, dbTable: DbTable, profileTables: 
       });
     }
   }
+}
+
+/** The column whose value the database assigns as the table's key (auto-increment, identity, ...), if it does. */
+export function serverAssignedKeyColumn(table: DbTable): DbColumn | undefined {
+  if (table.primaryKey.length !== 1) return undefined;
+  return table.columns.find((c) => c.name === table.primaryKey[0] && c.autoIncrement);
 }
 
 /** NOT NULL, no default, not filled by the database. */

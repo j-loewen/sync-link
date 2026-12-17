@@ -9,6 +9,7 @@ import { errorMessage } from '../api';
 import { dateTime, timeAgo } from '../lib/format';
 import { useRevokeDevice, useUpdateDevice } from '../users';
 import { ConfirmModal } from './ConfirmModal';
+import { Scroll } from './Fill';
 
 /** Devices with block/unblock and revoke; `showUser` adds the user column (all-devices page). */
 export function DevicesTable({ devices, showUser }: { devices: DeviceDto[]; showUser?: boolean }) {
@@ -28,8 +29,8 @@ export function DevicesTable({ devices, showUser }: { devices: DeviceDto[]; show
   }
   return (
     <>
-      <Table.ScrollContainer minWidth={720}>
-        <Table highlightOnHover verticalSpacing={6}>
+      <Scroll>
+        <Table highlightOnHover verticalSpacing={6} stickyHeader miw={720}>
           <Table.Thead>
             <Table.Tr>
               <Table.Th>{t('devices.name')}</Table.Th>
@@ -138,7 +139,7 @@ export function DevicesTable({ devices, showUser }: { devices: DeviceDto[]; show
             ))}
           </Table.Tbody>
         </Table>
-      </Table.ScrollContainer>
+      </Scroll>
       <ConfirmModal
         opened={revoking !== null}
         title={t('devices.revokeTitle')}

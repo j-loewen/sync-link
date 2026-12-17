@@ -48,6 +48,8 @@ namespace SyncLink.Client
             public const string Hashes = "hashes";
             /// <summary>Hashes of the last handshake, kept for the tables still to load.</summary>
             public const string PendingHashes = "pendingHashes";
+            /// <summary>Table → the server's state for exactly the rows the table holds; kept only while that is sure.</summary>
+            public const string RowStates = "rowStates";
             /// <summary>Temporary keys count down from -1 and are never used twice: the server remembers them.</summary>
             public const string NextKey = "nextKey";
             /// <summary>The batch being sent.</summary>
@@ -598,6 +600,7 @@ namespace SyncLink.Client
                         report.Pulled += page.Changes.Count;
                         if (!page.More) break;
                     }
+                    if (h.Verify != null && h.Verify.Count > 0) await VerifyAsync(token, h.Verify, changed).ConfigureAwait(false);
                     report.ChangedTables = changed.OrderBy(n => n, StringComparer.Ordinal).ToList();
                     return report;
                 }
@@ -709,6 +712,8 @@ namespace SyncLink.Client
                 var change = entries[i].Change;
                 var t = schemaNow.Table(change.Table);
                 var sentKey = change.KeySource();
+                // The app changed which rows the table holds, or the server does.
+                if (!(change is UpdateChange) || (r.HasRow && r.Row == null)) await ForgetRowStatesAsync(tx, new[] { change.Table }).ConfigureAwait(false);
                 if (r.Status != "applied")
                 {
                     report.Outcomes.Add(new ChangeOutcome
@@ -852,6 +857,7 @@ namespace SyncLink.Client
                     await SetMeta(tx, Meta.PendingHashes, h.Tables).ConfigureAwait(false);
                     var complete = h.Tables.Where(kv => !h.Resnapshot.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
                     await SetMeta(tx, Meta.Hashes, complete).ConfigureAwait(false);
+                    await ForgetRowStatesAsync(tx, h.Reset || h.Ops.Count > 0 ? null : h.Resnapshot).ConfigureAwait(false);
                     var changedSchema = Json.Serialize(schema) != Json.Serialize(schemaNow);
                     schemaNow = schema;
                     if (changedSchema) Emit(new SchemaChangedEvent(schema));
@@ -874,7 +880,7 @@ namespace SyncLink.Client
         private async Task ForgetDataAsync(IStoreTx tx)
         {
             await tx.DropTablesAsync(schemaNow.Tables).ConfigureAwait(false);
-            foreach (var key in new[] { Meta.Schema, Meta.Ref, Meta.InstallationId, Meta.Cursor, Meta.Hashes, Meta.PendingHashes })
+            foreach (var key in new[] { Meta.Schema, Meta.Ref, Meta.InstallationId, Meta.Cursor, Meta.Hashes, Meta.PendingHashes, Meta.RowStates })
                 await tx.SetMetaAsync(key, null).ConfigureAwait(false);
             schemaNow = new DeviceSchema();
             Emit(new SchemaChangedEvent(schemaNow));
@@ -922,17 +928,116 @@ namespace SyncLink.Client
                 await CallAsync("POST", "/sync/v1/pull", new { token = runToken, cursor = cursor ?? 0, limit = pageSize }, token).ConfigureAwait(false), "pull");
             await Tx(async tx =>
             {
+                var known = await RowStatesAsync(tx).ConfigureAwait(false);
+                var stale = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var change in page.Changes)
                 {
                     var t = schemaNow.Table(change.Table);
                     if (t == null) continue;
                     changed.Add(t.Name);
+                    // A row comes or goes: the table's state is no longer known.
+                    var source = change.Op == "upsert" ? change.Row : change.Key;
+                    if (source != null && known.ContainsKey(t.Name) && !stale.Contains(t.Name))
+                    {
+                        var held = await tx.GetRowAsync(t, Rows.KeyOf(t, source)).ConfigureAwait(false) != null;
+                        if (held != (change.Op == "upsert")) stale.Add(t.Name);
+                    }
                     if (change.Op == "upsert" && change.Row != null) await ReceiveAsync(tx, t, change.Row).ConfigureAwait(false);
                     else if (change.Op == "delete" && change.Key != null) await ForgetAsync(tx, t, Rows.KeyOf(t, change.Key)).ConfigureAwait(false);
                 }
+                await ForgetRowStatesAsync(tx, stale).ConfigureAwait(false);
                 await SetMeta(tx, Meta.Cursor, page.Cursor).ConfigureAwait(false);
             }).ConfigureAwait(false);
             return page;
+        }
+
+        private static async Task<Dictionary<string, string>> RowStatesAsync(IStoreTx tx) =>
+            await GetMeta<Dictionary<string, string>>(tx, Meta.RowStates).ConfigureAwait(false) ?? new Dictionary<string, string>();
+
+        /// <summary>Forgets which rows tables hold (null: all of them), so the next check gets their keys.</summary>
+        private static async Task ForgetRowStatesAsync(IStoreTx tx, IEnumerable<string>? tables)
+        {
+            if (tables == null)
+            {
+                await tx.SetMetaAsync(Meta.RowStates, null).ConfigureAwait(false);
+                return;
+            }
+            var states = await RowStatesAsync(tx).ConfigureAwait(false);
+            if (tables.Count(states.Remove) > 0) await SetMeta(tx, Meta.RowStates, states).ConfigureAwait(false);
+        }
+
+        /// <summary>Corrects tables whose rows depend on more than the row itself: pulls do not tell of those.</summary>
+        private async Task VerifyAsync(string token, List<string> tables, HashSet<string> changed)
+        {
+            var states = await Tx(RowStatesAsync).ConfigureAwait(false);
+            // null must be sent: the state is not known.
+            var body = new { token = runToken, tables = tables.ToDictionary(t => t, t => states.TryGetValue(t, out var s) ? s : null) };
+            var res = Json.Required<CheckRowsResult>(await CallAsync("POST", "/sync/v1/check", body, token).ConfigureAwait(false), "check");
+            foreach (var table in res.Changed) await CorrectRowsAsync(token, table, changed).ConfigureAwait(false);
+        }
+
+        /// <summary>Gets the keys of all rows the table must hold, removes the other rows and loads the missing ones.</summary>
+        private async Task CorrectRowsAsync(string token, string table, HashSet<string> changed)
+        {
+            var t = schemaNow.Table(table) ?? throw new SyncException("bad_response", $"The server lists {table} to check, but the device has no such table");
+            var pages = new List<(string? After, List<string> Ids)>();
+            string? state = null;
+            string? after = null;
+            do
+            {
+                var res = Json.Required<KeysResult>(
+                    await CallAsync("POST", "/sync/v1/keys", new { token = runToken, table, after, state, limit = pageSize }, token).ConfigureAwait(false), "keys");
+                pages.AddRange(res.Pages.Select(p => (p.After, p.RowIds().ToList())));
+                state = res.State;
+                after = res.Next;
+            }
+            while (after != null);
+            var wanted = new HashSet<string>(pages.SelectMany(p => p.Ids), StringComparer.Ordinal);
+
+            // Keeps the state if the table holds exactly the wanted rows (unsent changes may prevent it).
+            async Task SettleAsync(IStoreTx tx, HashSet<string> held)
+            {
+                if (!held.SetEquals(wanted)) return;
+                var states = await RowStatesAsync(tx).ConfigureAwait(false);
+                states[table] = state!;
+                await SetMeta(tx, Meta.RowStates, states).ConfigureAwait(false);
+            }
+
+            var load = await Tx(async tx =>
+            {
+                await ForgetRowStatesAsync(tx, new[] { table }).ConfigureAwait(false);
+                var held = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var key in await tx.KeysAsync(t).ConfigureAwait(false))
+                {
+                    var id = Rows.RowId(t, key);
+                    if (wanted.Contains(id) || (await PendingColumnsAsync(tx, t, id).ConfigureAwait(false)).Any)
+                    {
+                        held.Add(id);
+                        continue;
+                    }
+                    await tx.DeleteRowAsync(t, key).ConfigureAwait(false);
+                    changed.Add(table);
+                }
+                // Rows deleted here and not sent yet are missing on purpose.
+                var deleted = (await tx.OutboxAsync(new OutboxFilter { Table = table }).ConfigureAwait(false)).Where(e => e.Change is DeleteChange).Select(e => e.RowId);
+                var here = new HashSet<string>(held.Concat(deleted), StringComparer.Ordinal);
+                var missing = pages.Where(p => p.Ids.Any(id => !here.Contains(id))).Select(p => p.After).ToList();
+                if (missing.Count == 0) await SettleAsync(tx, held).ConfigureAwait(false);
+                return missing;
+            }).ConfigureAwait(false);
+            if (load.Count == 0) return;
+            changed.Add(table);
+            for (var i = 0; i < load.Count; i++)
+            {
+                var last = i == load.Count - 1;
+                var page = Json.Required<SnapshotResult>(
+                    await CallAsync("POST", "/sync/v1/snapshot", new { token = runToken, table, after = load[i], limit = pageSize }, token).ConfigureAwait(false), "snapshot");
+                await Tx(async tx =>
+                {
+                    foreach (var row in page.Rows) await ReceiveAsync(tx, t, row).ConfigureAwait(false);
+                    if (last) await SettleAsync(tx, new HashSet<string>((await tx.KeysAsync(t).ConfigureAwait(false)).Select(k => Rows.RowId(t, k)), StringComparer.Ordinal)).ConfigureAwait(false);
+                }).ConfigureAwait(false);
+            }
         }
     }
 }

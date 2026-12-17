@@ -1,6 +1,6 @@
 import type Database from 'better-sqlite3';
 import type { LogicalType, WireValue } from '@sync-link/protocol';
-import { DialectError, type CurrentRow, type RowKey, type SqlFilter, type TableRef, type TypedValue, type WriteSession } from '../types';
+import { DialectError, type CurrentRow, type RowKey, type SqlFilter, type SqlValue, type TableRef, type TypedValue, type WriteSession } from '../types';
 import { exists, names } from './tracking';
 
 /**
@@ -11,7 +11,15 @@ import { exists, names } from './tracking';
 
 const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
 const tableName = (t: TableRef) => (t.schema ? `${quote(t.schema)}.${quote(t.name)}` : quote(t.name));
-const condition = (f: SqlFilter) => `(\n${f.sql.join('?')}\n)`;
+/** The filter in parentheses; on lines of its own, so a trailing -- comment cannot swallow the parenthesis. */
+export const condition = (f: SqlFilter) => {
+  const filter = `(\n${f.sql.join('?')}\n)`;
+  if (!f.without) return filter;
+  const column = quote(f.without.column);
+  return `(${filter} AND (${column} IS NULL OR ${column} <> ?))`;
+};
+/** The values of a filter, in the order of its placeholders. */
+export const filterValues = (f: SqlFilter): SqlValue[] => (f.without ? [...f.params, f.without.value] : f.params);
 const keyWhere = (key: RowKey) => key.columns.map((c) => `${quote(c)} IS ?`).join(' AND ');
 
 /** A device's value as SQLite stores it. Datetimes in SQLite's own format ("YYYY-MM-DD HH:MM:SS"). */
@@ -107,7 +115,7 @@ export async function runSession<T>(
         const sql = `SELECT 1 FROM ${tableName(table)} WHERE ${keyWhere(key)}${filter ? ` AND ${condition(filter)}` : ''}`;
         const stmt = db.prepare(sql);
         if (!stmt.readonly) throw new DialectError('filter_invalid', 'The filter must only read data');
-        return stmt.get(...key.values.map(bindable), ...(filter?.params ?? []).map(bindable)) !== undefined;
+        return stmt.get(...key.values.map(bindable), ...(filter ? filterValues(filter) : []).map(bindable)) !== undefined;
       });
     },
 

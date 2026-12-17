@@ -149,11 +149,11 @@ must give `to`.
 
 A sync run is: **handshake**, **push** the local changes ([Sending changes](#sending-changes)),
 apply the handshake, then a **snapshot** of every table the handshake lists in `resnapshot`, then
-**pull** until `more` is false. Types: `packages/protocol/src/sync-data.ts`.
+**pull** until `more` is false, then **check** the tables it lists in `verify`. Types: `packages/protocol/src/sync-data.ts`.
 
 Every row arrives as its current state on the server, so receiving a row twice is harmless. The
 server keeps no state about a device's progress: the device sends what it has with every handshake.
-All three are `POST` with a JSON body and the device token.
+All are `POST` with a JSON body and the device token.
 
 ### The client contract
 
@@ -173,7 +173,11 @@ killed or the connection breaks between two steps, the next sync continues corre
 4. **Pull** from the stored cursor: store each page's changes **and** its `cursor` in one
    transaction. Repeat while `more` is true.
 
-On `409 handshake_required` (from `/push`, `/snapshot` or `/pull`) start again at step 1. A table whose
+5. **Check** the tables in `verify` ([Checking rows](#checking-rows)): a pull does not tell of rows
+   that start or stop matching the filter without changing themselves. A client that skips this step
+   works, but keeps or misses such rows until they change.
+
+On `409 handshake_required` (from any of these requests) start again at step 1. A table whose
 snapshot did not finish has no hash, so the next handshake lists it again.
 
 Upserts set only the columns sent and keep the others (`clientToServer` columns are never sent).
@@ -203,6 +207,7 @@ snapshots); a new device sends `null` (`tables`: `{}`).
   "ops": [ … ],
   "resnapshot": ["technicians"],
   "tables": { "customers": "<hash>", "technicians": "<hash>", "work_orders": "<hash>" },
+  "verify": ["work_orders"],
   "installationId": "…",
   "cursor": 1234,
   "token": "…"
@@ -224,8 +229,10 @@ snapshots); a new device sends `null` (`tables`: `{}`).
   A `/pull` from such a cursor answers `409 handshake_required`.
 - `tables`: every table the device gets rows of (direction `serverToClient` or `twoWay`) with its
   hash. Hashes are opaque.
+- `verify`: tables whose filter reads other tables (a subquery, a function of the database) or the
+  current time: [check their rows](#checking-rows) after pulling. Missing from older servers.
 - `cursor`: continue pulling from here. Unchanged unless everything is loaded again.
-- `token`: proves to `/snapshot` and `/pull` that the device is on the current state.
+- `token`: proves to the other requests that the device is on the current state.
 
 ### POST /sync/v1/snapshot
 
@@ -260,12 +267,60 @@ longer matches the device's filter**; a row that starts matching arrives as `ups
 changes (pushed through sync-link) are not sent back to it unless someone changed the row since.
 `changes` may be empty while `more` is true: pull again.
 
+### Checking rows
+
+A filter such as `customer_id IN (SELECT id FROM customers WHERE …)` or `valid_to >= CURRENT_DATE`
+gives a device other rows when a customer moves or a day passes. The rows themselves did not change,
+so no pull tells of them. After pulling, a device therefore asks whether it holds the right rows of
+the tables in `verify`, and corrects those it does not.
+
+**POST /sync/v1/check**: which tables have other rows than the device.
+
+```json
+{ "token": "…", "tables": { "work_orders": "<state>", "technicians": null } }
+```
+```json
+{ "changed": ["technicians"] }
+```
+
+A `state` stands for a set of keys. It comes from `/keys` and is opaque; `null` when the device has none.
+
+**POST /sync/v1/keys**: the keys of all rows the device must hold of a table, in key order.
+
+```json
+{ "token": "…", "table": "technicians", "after": null, "state": null, "limit": 500 }
+```
+```json
+{ "pages": [ { "after": null, "keys": [[1], [2], …] }, { "after": "…", "keys": [[731], …] } ], "next": "…", "state": "<state>" }
+```
+
+Every key is the list of its values in the order of the table's `primaryKey`. Each page has at most
+`limit` keys, an answer has several pages. While `next` is not `null`, request more with
+`after` = `next` and `state` = the `state` of this answer; the last answer's `state` stands for the
+whole table. `/snapshot` with a page's `after` and the same `limit` gives that page's rows.
+
+For each table in `changed`:
+
+1. Get all its keys.
+2. In one transaction: forget the table's stored state; delete the rows whose key is not listed
+   (unless they have unsent local changes).
+3. For each page with a key the device does not hold (and did not delete itself, unsent), request the
+   page with `/snapshot` and upsert its rows, as in step 3 of the contract.
+4. Store the new state **only if the table now holds exactly the listed keys**. Otherwise (unsent
+   changes, or rows changed meanwhile) keep none: the next sync looks again.
+
+The stored state must always stand for exactly the rows the table holds. Forget it, in the same
+transaction, when a pull adds a row that was not there or removes one that was, when the result of a
+pushed insert or delete arrives (or of an update with `row: null`), when the table is in
+`resnapshot`, and for all tables on `reset` or any `ops`.
+
 ### Values
 
 | Logical type | JSON |
 |---|---|
 | `string`, `text`, `date` | string (`date`: `YYYY-MM-DD`) |
 | `datetime` | string, ISO 8601 with `T`, as stored (with or without offset) |
+| `time` | string, `HH:MM:SS`, with a fraction (`.5`) only when there is one |
 | `int32`, `float` | number |
 | `int64` | number while it is a safe integer (±2^53), else a string of digits |
 | `decimal` | string (exact, e.g. `"24.9"`) |
@@ -274,7 +329,7 @@ changes (pushed through sync-link) are not sent back to it unless someone change
 | `binary` | base64 string |
 
 `null` is `null`. A value that does not fit its column's type (some databases store anything
-anywhere) arrives as a string.
+anywhere) arrives as a string. A client that meets a type it does not know keeps its values as text.
 
 ### Errors
 
@@ -382,6 +437,9 @@ refused change does not stop the others).
 - **Delete** of a row the server changed since `base`: the table's policy decides; a delete of a
   row the server deleted already is `applied`. An update of a deleted row is `rejected`
   (`row_deleted`): the server's delete wins.
+- Where the admin set up soft delete, the server marks the row instead of removing it, and a marked
+  row does not exist for devices: everything above applies to it as to a deleted row. An **insert** of
+  its key makes it the new row. Devices see no difference.
 - Values are checked against their column's type and nullability (`invalid_value`).
 
 | Status | `error` | What the client does |
@@ -410,11 +468,11 @@ Messages are JSON text frames.
 | From | Message | Meaning |
 |---|---|---|
 | server | `{ "type": "hello", "serverTime": "<ISO>", "protocolVersion": 1 }` | Signed in. **Sync now**: changes made while the device was not connected were not announced. |
-| server | `{ "type": "sync", "reason": "changes" }` | Rows of the device's tables were changed by someone else (another application, another device, the admin). |
+| server | `{ "type": "sync", "reason": "changes" }` | Rows of the device's tables were changed by someone else (another application, another device, the admin), or a filter gives the device other rows now (see [Checking rows](#checking-rows); looked at every `LIVE_CHECK_SECONDS`, for devices that checked their rows on this connection). |
 | server | `{ "type": "sync", "reason": "profile" }` | What the device gets changed: a new profile version, the user's values or profile, change tracking. |
 | client | `{ "type": "ping" }` | Answered with `{ "type": "pong" }`. Use it to notice a dead connection where WebSocket pings are not visible (browsers). |
 
-In both `sync` cases the client runs a normal sync (handshake, push, pull). If a sync is already
+In both `sync` cases the client runs a normal sync. If a sync is already
 running, run one more after it: don't run two at once. Notifications go to the device's tables as a
 whole, without its filter, so a `sync` can find nothing new. A device is not told about its own
 pushes.

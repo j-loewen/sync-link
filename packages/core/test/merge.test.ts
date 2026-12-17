@@ -25,6 +25,9 @@ describe('3-way merge of a column', () => {
     expect(mergeColumn(t('guid'), 'ABC', 'abc', 'def')).toBe('apply');
     expect(mergeColumn(t('int64'), 5, '5', 6)).toBe('apply');
     expect(mergeColumn(t('datetime'), '2026-12-15 10:00:00', '2026-12-15T10:00:00', '2026-12-16T10:00:00')).toBe('apply');
+    expect(mergeColumn(t('time'), '08:30', '08:30:00.000', '09:00:00')).toBe('apply');
+    expect(sameWire(t('time'), '08:30:00.10', '08:30:00.1')).toBe(true);
+    expect(sameWire(t('time'), '08:30:00', '08:30:01')).toBe(false);
     expect(sameWire(t('int32'), 1, '1.0')).toBe(false);
     expect(sameWire(t('float'), 1.5, '1.5')).toBe(true);
     expect(sameWire(t('bool'), true, 'true')).toBe(false);
@@ -76,6 +79,8 @@ describe('values from devices', () => {
     [t('datetime'), '2026-12-15T10:00:00.123+01:00', null],
     [t('datetime'), '2026-12-15 10:00:00', null],
     [t('datetime'), 'tomorrow', 'expected a date and time (ISO 8601), got "tomorrow"'],
+    [t('time'), '08:30:00.5', null],
+    [t('time'), '24:00:00', 'expected a time of day (HH:MM:SS), got "24:00:00"'],
     [t('binary'), 'AAEC', null],
     [t('binary'), 'AAE', 'expected base64, got "AAE"'],
     [t('int32'), null, null],

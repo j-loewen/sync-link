@@ -22,7 +22,7 @@ export async function makeApps(env: Record<string, string> = {}, liveOptions: Pa
   const log = createLogger(config);
   const target = new TargetDb(config.targetDb, log);
   await target.check();
-  const live = new LiveHub(db, target, log, { pollMs: config.livePollMs, ...liveOptions });
+  const live = new LiveHub(db, target, log, { pollMs: config.livePollMs, checkMs: config.liveCheckMs, ...liveOptions });
   const userSource = new UserSource(db, target, live, log);
   const maintenance = new Maintenance(db, target, config, log);
   const admin = await buildAdminApp(config, db, target, log, { live, userSource, maintenance });

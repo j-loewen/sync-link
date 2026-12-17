@@ -19,6 +19,7 @@ All settings are environment variables. With Docker Compose they go in `.env` ne
 | `COOKIE_SECURE` | `false` | `true` when the admin web UI is served over https (marks the session cookie Secure). |
 | `TRUST_PROXY` | `false` | `true` behind a reverse proxy, so client IPs are correct. |
 | `LIVE_POLL_SECONDS` | `2` | While devices are connected live: how often the server checks the database for new changes (one small query), in seconds (0.1–300). Devices are told within about this time. |
+| `LIVE_CHECK_SECONDS` | `300` | While devices are connected live: how often the server checks whether row filters that depend on other tables or the date give them other rows now, in seconds (10–86400). It reads the keys of those tables' rows once per different filter and user values. Devices also check with every sync. |
 | `SYNC_LOG_DAYS` | `30` | Days the sync log keeps its entries (1–3650). |
 | `TRACKING_KEEP_DAYS` | `30` | Recorded deletes in the tracking tables are pruned once every device that synchronized within this many days has pulled them (1–3650). A device away longer loads its tables again on its next sync. |
 | `SYNC_CORS_ORIGINS` | `*` | Web origins that may call the sync API from a browser or WebView app (CORS), e.g. `https://localhost,app://localhost` for Cordova on Android and iOS; `*` for any, `none` for no browser app. `*` is safe: devices authenticate with a token they hold, never with cookies. The admin API never answers other origins. |

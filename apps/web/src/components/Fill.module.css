@@ -1,0 +1,119 @@
+/*
+ * Pages that use the window's height: what is long scrolls by itself, the rest stays in view
+ * (Fill.tsx). Windows that are narrow or low scroll as a whole instead.
+ */
+.page,
+.fill,
+.fit {
+  min-width: 0;
+}
+
+.scroll {
+  min-width: 0;
+  overflow: auto;
+}
+
+/* The rows pass under the header: it needs the card's color, not the page's. */
+.scroll thead[data-sticky],
+.scroll [data-sticky] th {
+  background-color: light-dark(var(--mantine-color-white), var(--mantine-color-dark-6));
+}
+
+.split {
+  display: grid;
+  gap: var(--mantine-spacing-md);
+  min-width: 0;
+}
+
+.split > * {
+  min-width: 0;
+}
+
+/* Stacked: the list must not push the details out of reach. */
+.list {
+  max-height: 50dvh;
+}
+
+.dialog {
+  max-height: calc(90dvh - 6rem);
+}
+
+.dialog > * {
+  flex-shrink: 0;
+}
+
+.dialog > .scroll {
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+.dialogPart {
+  max-height: calc(90dvh - 6rem);
+}
+
+@media (min-width: $mantine-breakpoint-md) {
+  .split {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+  }
+}
+
+@media (min-width: $mantine-breakpoint-md) and (min-height: 37.5em) {
+  .page {
+    height: calc(100dvh - var(--app-shell-header-offset, 0rem) - var(--app-shell-footer-offset, 0rem) - 2 * var(--app-shell-padding));
+  }
+
+  .page > *,
+  .fill > *,
+  .fit > * {
+    flex-shrink: 0;
+  }
+
+  /* As high as its container leaves room for (.fit: at most), so that what is in it can scroll. */
+  .fill,
+  .fit {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .page > .fill,
+  .fill > .fill,
+  .fit > .fill {
+    flex: 1 1 0;
+  }
+
+  .page > .fit,
+  .fill > .fit,
+  .fit > .fit {
+    flex: 0 1 auto;
+  }
+
+  .page > .scroll,
+  .fill > .scroll {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  .fit > .scroll {
+    flex: 0 1 auto;
+    min-height: 0;
+  }
+
+  /* With much above it (alerts), the page scrolls rather than the panels vanish. */
+  .page > .split,
+  .fill > .split {
+    flex: 1 1 0;
+    min-height: 20rem;
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .list {
+    max-height: none;
+  }
+
+  /* Above a part that fills: as high as its content, but not all of the height. */
+  .fill > .limited {
+    flex: 0 0 auto;
+    max-height: 40%;
+  }
+}

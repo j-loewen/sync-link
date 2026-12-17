@@ -1,7 +1,9 @@
-import { parseFilter, validateProfile } from '@sync-link/core';
+import { resolveSoftDelete, validateProfile } from '@sync-link/core';
 import type { DbSchema, ProfileIssue, ProfileTable } from '@sync-link/protocol';
 import type { Db } from '../db';
 import type { TargetDb } from '../target/target-db';
+import { softDeleteSetting } from './soft-delete';
+import { filterFor } from './sync';
 import { listVariables } from './variables';
 
 /** Issues after which asking the database about a table's filter makes no sense. */
@@ -13,7 +15,8 @@ const FILTER_BLOCKERS = new Set(['table_missing', 'unknown_variable', 'variable_
  * HttpError 503 when the database fails meanwhile.
  */
 export async function checkProfile(db: Db, target: TargetDb, tables: ProfileTable[], database: DbSchema | null): Promise<ProfileIssue[]> {
-  const issues = validateProfile({ tables, database, userVariables: listVariables(db).map((v) => v.name) });
+  const setting = softDeleteSetting(db);
+  const issues = validateProfile({ tables, database, userVariables: listVariables(db).map((v) => v.name), softDelete: setting });
   if (!database) return issues;
   const tracking = await target.run((d) => d.trackingStatus());
   for (const t of tables) {
@@ -26,11 +29,13 @@ export async function checkProfile(db: Db, target: TargetDb, tables: ProfileTabl
     }
   }
   for (const t of tables) {
-    if (t.filter.trim() === '') continue;
     if (issues.some((i) => i.table === t.name && i.severity === 'error' && FILTER_BLOCKERS.has(i.code))) continue;
-    const filter = parseFilter(t.filter);
+    const dbTable = database.tables.find((d) => (d.schema ?? '') === (t.schema ?? '') && d.name === t.name);
+    const softDelete = dbTable && resolveSoftDelete(t, dbTable, setting).softDelete;
     // Checking needs no values: the database only parses and plans it.
-    const message = await target.run((d) => d.checkFilter({ schema: t.schema, name: t.name }, { sql: filter.sql, params: filter.variables.map(() => null) }));
+    const filter = filterFor({ filter: t.filter.trim(), ...(softDelete && { softDelete }) }, {});
+    if (!filter) continue;
+    const message = await target.run((d) => d.checkFilter({ schema: t.schema, name: t.name }, filter));
     if (message !== null) {
       issues.push({ severity: 'error', code: 'filter_invalid', message: `The filter does not work: ${message}`, table: t.name, params: { message } });
     }

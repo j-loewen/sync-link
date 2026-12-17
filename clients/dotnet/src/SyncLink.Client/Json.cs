@@ -57,6 +57,26 @@ namespace SyncLink.Client
             }
         }
 
+        /// <summary>One wire value of an answer.</summary>
+        internal static object? ToValue(JsonElement e)
+        {
+            switch (e.ValueKind)
+            {
+                case JsonValueKind.Null:
+                    return null;
+                case JsonValueKind.True:
+                    return true;
+                case JsonValueKind.False:
+                    return false;
+                case JsonValueKind.String:
+                    return e.GetString();
+                case JsonValueKind.Number:
+                    return e.TryGetInt64(out var l) ? Wire.Normalize(l) : Wire.Normalize(e.GetDouble());
+                default:
+                    throw new SyncException("bad_response", $"A key value must be a string, a number, true, false or null, not {e.ValueKind}");
+            }
+        }
+
         internal static void WriteValue(Utf8JsonWriter writer, object? value)
         {
             switch (Wire.Normalize(value))
@@ -107,7 +127,7 @@ namespace SyncLink.Client
 
         /// <summary>
         /// A value as a .NET type: string, long, int, double, decimal, bool, Guid, DateTime,
-        /// DateTimeOffset, byte[] (from base64), or a nullable of them. Missing or null: default.
+        /// DateTimeOffset, TimeSpan, byte[] (from base64), or a nullable of them. Missing or null: default.
         /// </summary>
         public T? Get<T>(string column) => TryGetValue(column, out var v) ? Wire.ToType<T>(v) : default;
 

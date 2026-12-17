@@ -102,7 +102,7 @@ describe.skipIf(!server)('mssql: write sessions', () => {
   });
 
   it("stores every logical type its database's way", async () => {
-    const { d, sql } = await setUp('CREATE TABLE kinds (id int PRIMARY KEY, flag bit, at datetime2(3), stamp datetimeoffset(3), legacy datetime, big bigint, amount money);');
+    const { d, sql } = await setUp('CREATE TABLE kinds (id int PRIMARY KEY, flag bit, at datetime2(3), stamp datetimeoffset(3), legacy datetime, big bigint, amount money, t time, t0 time(0));');
     await d.session('dev', async (s) => {
       await s.insert(
         products,
@@ -119,6 +119,8 @@ describe.skipIf(!server)('mssql: write sessions', () => {
           v('legacy', { kind: 'datetime' }, '2026-12-15T10:30:00'),
           v('big', int, '9007199254740993'),
           v('amount', { kind: 'decimal', precision: 19, scale: 4 }, '12.3456'),
+          v('t', { kind: 'time' }, '08:30:00.123456789'),
+          v('t0', { kind: 'time' }, '17:45'),
         ],
         ['id'],
       );
@@ -126,9 +128,9 @@ describe.skipIf(!server)('mssql: write sessions', () => {
     expect(await sql.raw(`SELECT CONVERT(varchar(20), price), stock, picture FROM products WHERE sku = 'BIN-1'`)).toEqual([['1.50', 7, Buffer.from([0, 1, 2])]]);
     expect(
       await sql.raw(
-        `SELECT flag, CONVERT(varchar(30), at, 126), CONVERT(varchar(40), stamp, 127), CONVERT(varchar(30), legacy, 126), big, CONVERT(varchar(30), amount, 2) FROM kinds`,
+        `SELECT flag, CONVERT(varchar(30), at, 126), CONVERT(varchar(40), stamp, 127), CONVERT(varchar(30), legacy, 126), big, CONVERT(varchar(30), amount, 2), CONVERT(varchar(16), t, 121), CONVERT(varchar(16), t0, 121) FROM kinds`,
       ),
-    ).toEqual([[true, '2026-12-15T10:30:00.250', '2026-12-15T10:30:00.250Z', '2026-12-15T10:30:00', 9007199254740993n, '12.3456']]);
+    ).toEqual([[true, '2026-12-15T10:30:00.250', '2026-12-15T10:30:00.250Z', '2026-12-15T10:30:00', 9007199254740993n, '12.3456', '08:30:00.1234567', '17:45:00']]);
   });
 
   it('undoes only the change the database refuses', async () => {

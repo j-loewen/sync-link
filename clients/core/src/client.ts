@@ -1,10 +1,13 @@
 import { acceptsFromClient, applySchemaOps, checkWire } from '@sync-link/core';
 import {
   PROTOCOL_VERSION,
+  type CheckRowsResult,
   type DeviceLoginResult,
   type DeviceSchema,
   type DeviceUser,
   type HandshakeResult,
+  type KeysPage,
+  type KeysResult,
   type PullResult,
   type PushChange,
   type PushConflict,
@@ -89,6 +92,8 @@ const META = {
   hashes: 'hashes',
   /** Hashes of the last handshake, kept for the tables still to load. */
   pendingHashes: 'pendingHashes',
+  /** Table → the server's state for exactly the rows the table holds; kept only while that is sure. */
+  rowStates: 'rowStates',
   /** Temporary keys count down from -1 and are never used twice: the server remembers them. */
   nextKey: 'nextKey',
   /** The batch being sent: { batchId, schema }. */
@@ -462,6 +467,7 @@ export class SyncClient {
           report.pulled += page.changes.length;
           if (!page.more) break;
         }
+        if (h.verify?.length) await this.verify(token, h.verify, changed);
         report.changedTables = [...changed].sort();
         return report;
       } catch (err) {
@@ -535,6 +541,8 @@ export class SyncClient {
     // The batch was made on the schema the device still has (it pushes before applying ops).
     for (const [i, r] of res.results.entries()) {
       const { change } = entries[i]!;
+      // The app changed which rows the table holds, or the server does.
+      if (change.op !== 'update' || r.row === null) await this.forgetRowStates(tx, [change.table]);
       const t = this.schemaNow.tables.find((s) => s.name === change.table);
       const sentKey = change.op === 'insert' ? change.row : change.key;
       if (r.status !== 'applied') {
@@ -645,6 +653,7 @@ export class SyncClient {
         await tx.setMeta(META.cursor, h.cursor);
         await tx.setMeta(META.pendingHashes, h.tables);
         await tx.setMeta(META.hashes, Object.fromEntries(Object.entries(h.tables).filter(([name]) => !h.resnapshot.includes(name))));
+        await this.forgetRowStates(tx, h.reset || h.ops.length > 0 ? null : h.resnapshot);
         const changedSchema = JSON.stringify(schema) !== JSON.stringify(this.schemaNow);
         this.schemaNow = schema;
         if (changedSchema) this.emit({ type: 'schema', schema });
@@ -663,7 +672,7 @@ export class SyncClient {
   /** Drops the synchronized tables and forgets the sync state (not the account, not the outbox). */
   private async forgetData(tx: StoreTx) {
     await tx.dropTables(this.schemaNow.tables);
-    for (const key of [META.schema, META.ref, META.installationId, META.cursor, META.hashes, META.pendingHashes]) await tx.setMeta(key, null);
+    for (const key of [META.schema, META.ref, META.installationId, META.cursor, META.hashes, META.pendingHashes, META.rowStates]) await tx.setMeta(key, null);
     this.schemaNow = { tables: [] };
     this.emit({ type: 'schema', schema: this.schemaNow });
   }
@@ -698,16 +707,89 @@ export class SyncClient {
     const cursor = await this.tx((tx) => tx.getMeta<number>(META.cursor));
     const page = await this.call<PullResult>('POST', '/sync/v1/pull', { token: this.runToken, cursor: cursor ?? 0, limit: this.pageSize }, token);
     await this.tx(async (tx) => {
+      const known = new Set(Object.keys((await tx.getMeta<Record<string, string>>(META.rowStates)) ?? {}));
+      const stale = new Set<string>();
       for (const change of page.changes) {
         const t = this.schemaNow.tables.find((s) => s.name === change.table);
         if (!t) continue;
         changed.add(t.name);
+        // A row comes or goes: the table's state is no longer known.
+        if (known.has(t.name) && !stale.has(t.name)) {
+          const held = (await tx.getRow(t, keyOf(t, change.op === 'upsert' ? change.row : change.key))) !== null;
+          if (held !== (change.op === 'upsert')) stale.add(t.name);
+        }
         if (change.op === 'upsert') await this.receive(tx, t, change.row);
         else await this.forget(tx, t, keyOf(t, change.key));
       }
+      await this.forgetRowStates(tx, [...stale]);
       await tx.setMeta(META.cursor, page.cursor);
     });
     return page;
+  }
+
+  /** Forgets which rows tables hold (null: all of them), so the next check gets their keys. */
+  private async forgetRowStates(tx: StoreTx, tables: string[] | null) {
+    const states = await tx.getMeta<Record<string, string>>(META.rowStates);
+    if (!states || (tables && !tables.some((t) => t in states))) return;
+    await tx.setMeta(META.rowStates, tables && Object.fromEntries(Object.entries(states).filter(([t]) => !tables.includes(t))));
+  }
+
+  /** Corrects tables whose rows depend on more than the row itself: pulls do not tell of those. */
+  private async verify(token: string, tables: string[], changed: Set<string>) {
+    const states = (await this.tx((tx) => tx.getMeta<Record<string, string>>(META.rowStates))) ?? {};
+    const body = { token: this.runToken, tables: Object.fromEntries(tables.map((t) => [t, states[t] ?? null])) };
+    const res = await this.call<CheckRowsResult>('POST', '/sync/v1/check', body, token);
+    for (const table of res.changed) await this.correctRows(token, table, changed);
+  }
+
+  /** Gets the keys of all rows the table must hold, removes the other rows and loads the missing ones. */
+  private async correctRows(token: string, table: string, changed: Set<string>) {
+    const t = this.schemaNow.tables.find((s) => s.name === table);
+    if (!t) throw new SyncError('bad_response', `The server lists ${table} to check, but the device has no such table`);
+    const pages: KeysPage[] = [];
+    let state: string | null = null;
+    let after: string | null = null;
+    do {
+      const res: KeysResult = await this.call<KeysResult>('POST', '/sync/v1/keys', { token: this.runToken, table, after, state, limit: this.pageSize }, token);
+      pages.push(...res.pages);
+      state = res.state;
+      after = res.next;
+    } while (after !== null);
+    // rowId() of a key whose values come as a list in key order.
+    const wanted = new Set(pages.flatMap((p) => p.keys.map((k) => JSON.stringify(k))));
+    /** Keeps the state if the table holds exactly the wanted rows (unsent changes may prevent it). */
+    const settle = async (tx: StoreTx, held: Set<string>) => {
+      if (held.size !== wanted.size || [...held].some((id) => !wanted.has(id))) return;
+      await tx.setMeta(META.rowStates, { ...(await tx.getMeta<Record<string, string>>(META.rowStates)), [table]: state });
+    };
+
+    const load = await this.tx(async (tx) => {
+      await this.forgetRowStates(tx, [table]);
+      const held = new Set<string>();
+      for (const key of await tx.keys(t)) {
+        const id = rowId(t, key);
+        if (wanted.has(id) || (await this.pendingColumns(tx, t, id)) !== null) {
+          held.add(id);
+          continue;
+        }
+        await tx.deleteRow(t, key);
+        changed.add(table);
+      }
+      // Rows deleted here and not sent yet are missing on purpose.
+      const deleted = new Set((await tx.outbox({ table })).filter((e) => e.change.op === 'delete').map((e) => e.rowId));
+      const missing = pages.filter((p) => p.keys.some((k) => !held.has(JSON.stringify(k)) && !deleted.has(JSON.stringify(k))));
+      if (missing.length === 0) await settle(tx, held);
+      return missing;
+    });
+    if (load.length === 0) return;
+    changed.add(table);
+    for (const [i, { after: from }] of load.entries()) {
+      const page = await this.call<SnapshotResult>('POST', '/sync/v1/snapshot', { token: this.runToken, table, after: from, limit: this.pageSize }, token);
+      await this.tx(async (tx) => {
+        for (const row of page.rows) await this.receive(tx, t, row);
+        if (i === load.length - 1) await settle(tx, new Set((await tx.keys(t)).map((key) => rowId(t, key))));
+      });
+    }
   }
 }
 

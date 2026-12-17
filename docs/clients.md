@@ -43,7 +43,7 @@ await client.sync(); // the customer gets its final key; references to it (forei
 
 - **Values** are wire values (protocol.md, "Values"): `decimal` and big `int64` as strings, `bool` as
   `true`/`false`, `binary` as base64. In SQLite, `bool` is stored as 0/1, `binary` as BLOB,
-  `decimal`, `date` and `datetime` as text.
+  `decimal`, `date`, `datetime` and `time` (`08:30:00`) as text.
 - **Local writes are checked before anything is stored** (`LocalWriteError`, `code`): tables and
   columns that only come from the server (`not_writable`), key changes (`key_change`: delete and
   insert instead), types and NULL (`invalid_value`), `required` columns, `row_exists`, `row_missing`.
@@ -211,7 +211,7 @@ var report = await client.SyncAsync();
   `Subscribe` (returns an `IDisposable`). Errors are `SyncException` (`Code`, `SignedOut`, `Stopped`,
   `Temporary`) and `LocalWriteException` (a write the device may not make, refused before anything is stored).
 - **Values in:** anonymous objects or dictionaries, with .NET types: `Guid`, `DateTime`, `DateTimeOffset`,
-  `DateOnly`, `decimal`, `byte[]`, numbers, enums (as numbers). **Values out:** a `WireRow` of wire values
+  `DateOnly`, `TimeSpan`, `TimeOnly`, `decimal`, `byte[]`, numbers, enums (as numbers). **Values out:** a `WireRow` of wire values
   (string, long, double, bool, null); `row.Get<Guid>("id")`, `row.Get<decimal>("price")` or
   `row.Get<DateTime>("scheduled_on")` convert them.
 - **Reading tables:** they are ordinary tables with the device names. Query them through
@@ -220,7 +220,8 @@ var report = await client.SyncAsync();
   a sync step, which are short).
 - **SQL Server types:** string(n) `nvarchar(n)`, int32 `int`, int64 `bigint`, float `float`, bool `bit`,
   decimal(p,s) `decimal(p,s)` (without a precision: `nvarchar(100)`), date `date`, guid `uniqueidentifier`,
-  binary `varbinary`; datetime is `nvarchar(40)` with the text the server sent (exact, offset kept). The
+  binary `varbinary`; datetime is `nvarchar(40)` with the text the server sent (exact, offset kept), time `nvarchar(20)`
+  (`08:30:00`, so it sorts and compares as text). The
   tables go into `schema` (`dbo` by default; created when missing). Decimals come back in canonical
   form (`24.9` for 24.90); the server compares decimals by value.
 - **SQLite types:** as in the Node store (INTEGER, REAL, BLOB, TEXT).

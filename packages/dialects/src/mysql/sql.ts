@@ -36,7 +36,12 @@ export class Params {
     }
     let sql = f.sql[0] ?? '';
     for (let i = 1; i < f.sql.length; i++) sql += this.add(f.params[i - 1] ?? null) + f.sql[i];
-    return `(\n${sql}\n)`;
+    return this.without(`(\n${sql}\n)`, f.without);
+  }
+  private without(condition: string, w: SqlFilter['without']): string {
+    if (!w) return condition;
+    const column = quote(w.column);
+    return `(${condition} AND (${column} IS NULL OR ${column} <> ${this.add(w.value)}))`;
   }
 }
 

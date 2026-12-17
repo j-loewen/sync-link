@@ -64,6 +64,9 @@ namespace SyncLink.Client.SqlServer
                 case "datetime":
                     // As sent (with or without offset): the client compares it with the server's value.
                     return "nvarchar(40)";
+                case "time":
+                    // As sent: MySQL's TIME also holds durations, which the type time does not.
+                    return "nvarchar(20)";
                 case "guid":
                     return "uniqueidentifier";
                 case "binary":

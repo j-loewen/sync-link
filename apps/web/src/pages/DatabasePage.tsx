@@ -6,11 +6,10 @@ import {
   Button,
   Card,
   Code,
-  Grid,
   Group,
   Loader,
   NavLink,
-  ScrollArea,
+  SimpleGrid,
   Stack,
   Table,
   Text,
@@ -24,6 +23,8 @@ import { useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { formatLogicalType, type DatabaseStatus, type DbTable } from '@sync-link/protocol';
 import { errorMessage } from '../api';
+import { FillPage, Fill, fillClasses, ListPanel, Scroll, SplitPanels } from '../components/Fill';
+import { SoftDeleteCard } from '../components/SoftDeleteCard';
 import { useCheckDatabase, useDatabaseSchema, useDatabaseStatus } from '../database';
 import { tableId, tableLabel } from '../lib/format';
 
@@ -61,11 +62,20 @@ export function DatabasePage({ table }: { table: string | undefined }) {
   const status = useDatabaseStatus();
   const connected = status.data?.state === 'connected';
   return (
-    <Stack>
+    <FillPage>
       <Title order={2}>{t('nav.database')}</Title>
-      {status.isPending ? <Loader /> : status.isError ? <Alert color="red">{errorMessage(status.error)}</Alert> : <StatusCard status={status.data} />}
+      {status.isPending ? (
+        <Loader />
+      ) : status.isError ? (
+        <Alert color="red">{errorMessage(status.error)}</Alert>
+      ) : (
+        <SimpleGrid cols={{ base: 1, md: 2 }}>
+          <StatusCard status={status.data} />
+          {status.data.state !== 'not_configured' && <SoftDeleteCard connected={connected} />}
+        </SimpleGrid>
+      )}
       {connected && <SchemaBrowser selected={table} />}
-    </Stack>
+    </FillPage>
   );
 }
 
@@ -84,7 +94,7 @@ function StatusCard({ status }: { status: DatabaseStatus }) {
       </Group>
     ) : null;
   return (
-    <Card withBorder maw={720}>
+    <Card withBorder>
       <Stack gap="sm">
         <Group justify="space-between">
           <Title order={4}>{t('database.connection')}</Title>
@@ -133,50 +143,52 @@ function SchemaBrowser({ selected }: { selected: string | undefined }) {
 
   const syncable = tables.filter((tb) => tb.primaryKey.length > 0).length;
   return (
-    <Stack gap="xs">
+    <Fill gap="xs">
       <Group justify="space-between">
         <Title order={4}>{t('database.schema')}</Title>
         <Text size="sm" c="dimmed">
           {t('database.tableCount', { count: tables.length, syncable })}
         </Text>
       </Group>
-      <Grid gap="md">
-        <Grid.Col span={{ base: 12, md: 3 }}>
-          <Card withBorder p="xs">
-            <TextInput
-              size="xs"
-              mb="xs"
-              placeholder={t('database.searchTables')}
-              leftSection={<IconSearch size={14} />}
-              value={search}
-              onChange={(e) => setSearch(e.currentTarget.value)}
-            />
-            <ScrollArea.Autosize mah="60vh">
-              {visible.map((tb) => (
-                <NavLink
-                  key={tableId(tb)}
-                  label={tableLabel(tb)}
-                  active={tb === current}
-                  onClick={() => void navigate({ to: '/database', search: { table: tableId(tb) } })}
-                  rightSection={
-                    tb.primaryKey.length === 0 ? (
-                      <Tooltip label={t('database.noPrimaryKey')}>
-                        <IconAlertTriangle size={14} color="var(--mantine-color-orange-6)" />
-                      </Tooltip>
-                    ) : (
-                      <Text size="xs" c="dimmed">
-                        {tb.columns.length}
-                      </Text>
-                    )
-                  }
-                />
-              ))}
-            </ScrollArea.Autosize>
-          </Card>
-        </Grid.Col>
-        <Grid.Col span={{ base: 12, md: 9 }}>{current && <TableDetails table={current} />}</Grid.Col>
-      </Grid>
-    </Stack>
+      <SplitPanels
+        list={
+          <ListPanel
+            selected={current && tableId(current)}
+            header={
+              <TextInput
+                size="xs"
+                placeholder={t('database.searchTables')}
+                leftSection={<IconSearch size={14} />}
+                value={search}
+                onChange={(e) => setSearch(e.currentTarget.value)}
+              />
+            }
+          >
+            {visible.map((tb) => (
+              <NavLink
+                key={tableId(tb)}
+                label={tableLabel(tb)}
+                active={tb === current}
+                onClick={() => void navigate({ to: '/database', search: { table: tableId(tb) } })}
+                rightSection={
+                  tb.primaryKey.length === 0 ? (
+                    <Tooltip label={t('database.noPrimaryKey')}>
+                      <IconAlertTriangle size={14} color="var(--mantine-color-orange-6)" />
+                    </Tooltip>
+                  ) : (
+                    <Text size="xs" c="dimmed">
+                      {tb.columns.length}
+                    </Text>
+                  )
+                }
+              />
+            ))}
+          </ListPanel>
+        }
+      >
+        {current && <TableDetails key={tableId(current)} table={current} />}
+      </SplitPanels>
+    </Fill>
   );
 }
 
@@ -185,8 +197,8 @@ function TableDetails({ table }: { table: DbTable }) {
   const fkByColumn = new Map(table.foreignKeys.flatMap((fk) => fk.columns.map((c) => [c, fk] as const)));
   const unsupported = table.columns.filter((c) => c.type === null).length;
   return (
-    <Card withBorder>
-      <Stack gap="sm">
+    <Card withBorder className={fillClasses.fill}>
+      <Fill gap="sm">
         <Title order={4}>{table.schema ? `${table.schema}.${table.name}` : table.name}</Title>
         {table.primaryKey.length === 0 && (
           <Alert color="orange" icon={<IconAlertTriangle size={18} />}>
@@ -198,85 +210,87 @@ function TableDetails({ table }: { table: DbTable }) {
             {t('database.unsupportedHint', { count: unsupported })}
           </Alert>
         )}
-        <Table.ScrollContainer minWidth={640}>
-          <Table striped highlightOnHover verticalSpacing={6}>
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th>{t('database.column')}</Table.Th>
-                <Table.Th>{t('database.nativeType')}</Table.Th>
-                <Table.Th>{t('database.syncType')}</Table.Th>
-                <Table.Th>{t('database.nullable')}</Table.Th>
-                <Table.Th>{t('database.default')}</Table.Th>
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {table.columns.map((c) => {
-                const fk = fkByColumn.get(c.name);
-                return (
-                  <Table.Tr key={c.name}>
-                    <Table.Td>
-                      <Group gap={6} wrap="nowrap">
-                        <Text size="sm" fw={table.primaryKey.includes(c.name) ? 600 : undefined}>
-                          {c.name}
-                        </Text>
-                        {table.primaryKey.includes(c.name) && (
-                          <Tooltip label={t('database.primaryKey')}>
-                            <ThemeIcon size="xs" variant="transparent" color="yellow">
-                              <IconKey size={14} />
-                            </ThemeIcon>
-                          </Tooltip>
-                        )}
-                        {fk && (
-                          <Tooltip label={t('database.references', { target: `${fk.refTable}(${fk.refColumns.join(', ')})` })}>
-                            <ThemeIcon size="xs" variant="transparent" color="blue">
-                              <IconLink size={14} />
-                            </ThemeIcon>
-                          </Tooltip>
-                        )}
-                        {c.autoIncrement && (
-                          <Badge size="xs" variant="light" color="gray">
-                            {t('database.autoIncrement')}
+        <Scroll>
+          <Stack gap="sm">
+            <Table striped highlightOnHover verticalSpacing={6} stickyHeader miw={640}>
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th>{t('database.column')}</Table.Th>
+                  <Table.Th>{t('database.nativeType')}</Table.Th>
+                  <Table.Th>{t('database.syncType')}</Table.Th>
+                  <Table.Th>{t('database.nullable')}</Table.Th>
+                  <Table.Th>{t('database.default')}</Table.Th>
+                </Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {table.columns.map((c) => {
+                  const fk = fkByColumn.get(c.name);
+                  return (
+                    <Table.Tr key={c.name}>
+                      <Table.Td>
+                        <Group gap={6} wrap="nowrap">
+                          <Text size="sm" fw={table.primaryKey.includes(c.name) ? 600 : undefined}>
+                            {c.name}
+                          </Text>
+                          {table.primaryKey.includes(c.name) && (
+                            <Tooltip label={t('database.primaryKey')}>
+                              <ThemeIcon size="xs" variant="transparent" color="yellow">
+                                <IconKey size={14} />
+                              </ThemeIcon>
+                            </Tooltip>
+                          )}
+                          {fk && (
+                            <Tooltip label={t('database.references', { target: `${fk.refTable}(${fk.refColumns.join(', ')})` })}>
+                              <ThemeIcon size="xs" variant="transparent" color="blue">
+                                <IconLink size={14} />
+                              </ThemeIcon>
+                            </Tooltip>
+                          )}
+                          {c.autoIncrement && (
+                            <Badge size="xs" variant="light" color="gray">
+                              {t('database.autoIncrement')}
+                            </Badge>
+                          )}
+                          {c.generated && (
+                            <Badge size="xs" variant="light" color="gray">
+                              {t('database.generated')}
+                            </Badge>
+                          )}
+                        </Group>
+                      </Table.Td>
+                      <Table.Td>
+                        <Code>{c.nativeType || '—'}</Code>
+                      </Table.Td>
+                      <Table.Td>
+                        {c.type ? (
+                          <Badge variant="light" tt="none">
+                            {formatLogicalType(c.type)}
+                          </Badge>
+                        ) : (
+                          <Badge variant="light" color="red" tt="none">
+                            {t('database.unsupported')}
                           </Badge>
                         )}
-                        {c.generated && (
-                          <Badge size="xs" variant="light" color="gray">
-                            {t('database.generated')}
-                          </Badge>
-                        )}
-                      </Group>
-                    </Table.Td>
-                    <Table.Td>
-                      <Code>{c.nativeType || '—'}</Code>
-                    </Table.Td>
-                    <Table.Td>
-                      {c.type ? (
-                        <Badge variant="light" tt="none">
-                          {formatLogicalType(c.type)}
-                        </Badge>
-                      ) : (
-                        <Badge variant="light" color="red" tt="none">
-                          {t('database.unsupported')}
-                        </Badge>
-                      )}
-                    </Table.Td>
-                    <Table.Td>
-                      <Text size="sm">{c.nullable ? t('database.yes') : t('database.no')}</Text>
-                    </Table.Td>
-                    <Table.Td>{c.default !== null && <Code>{c.default}</Code>}</Table.Td>
-                  </Table.Tr>
-                );
-              })}
-            </Table.Tbody>
-          </Table>
-        </Table.ScrollContainer>
-        {table.foreignKeys.length > 0 && (
-          <KeyList
-            title={t('database.foreignKeys')}
-            items={table.foreignKeys.map((fk) => `(${fk.columns.join(', ')}) → ${fk.refTable}(${fk.refColumns.join(', ')})`)}
-          />
-        )}
-        {table.uniqueKeys.length > 0 && <KeyList title={t('database.uniqueKeys')} items={table.uniqueKeys.map((k) => `(${k.join(', ')})`)} />}
-      </Stack>
+                      </Table.Td>
+                      <Table.Td>
+                        <Text size="sm">{c.nullable ? t('database.yes') : t('database.no')}</Text>
+                      </Table.Td>
+                      <Table.Td>{c.default !== null && <Code>{c.default}</Code>}</Table.Td>
+                    </Table.Tr>
+                  );
+                })}
+              </Table.Tbody>
+            </Table>
+            {table.foreignKeys.length > 0 && (
+              <KeyList
+                title={t('database.foreignKeys')}
+                items={table.foreignKeys.map((fk) => `(${fk.columns.join(', ')}) → ${fk.refTable}(${fk.refColumns.join(', ')})`)}
+              />
+            )}
+            {table.uniqueKeys.length > 0 && <KeyList title={t('database.uniqueKeys')} items={table.uniqueKeys.map((k) => `(${k.join(', ')})`)} />}
+          </Stack>
+        </Scroll>
+      </Fill>
     </Card>
   );
 }

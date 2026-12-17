@@ -104,7 +104,14 @@ export class Params {
     checkEnclosed(f.sql.join('0'), 'filter_invalid', 'filter');
     let text = f.sql[0] ?? '';
     for (let i = 1; i < f.sql.length; i++) text += this.add(f.params[i - 1] ?? null) + f.sql[i];
-    return `(\n${text}\n)`;
+    return this.without(`(\n${text}\n)`, f.without);
+  }
+  private without(condition: string, w: SqlFilter['without']): string {
+    if (!w) return condition;
+    const column = quote(w.column);
+    // CHAR columns are padded with blanks.
+    const value = typeof w.value === 'string' ? `RTRIM(${column})` : column;
+    return `(${condition} AND (${column} IS NULL OR ${value} <> ${this.add(w.value)}))`;
   }
 }
 

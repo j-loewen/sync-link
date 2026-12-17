@@ -30,7 +30,7 @@ function fileConfig() {
 function adminApp(config: ReturnType<typeof loadConfig>, db: ReturnType<typeof openConfigDb>) {
   const log = createLogger(config);
   const target = new TargetDb(undefined, log);
-  const live = new LiveHub(db, target, log, { pollMs: 1000 });
+  const live = new LiveHub(db, target, log, { pollMs: 1000, checkMs: 300_000 });
   return buildAdminApp(config, db, target, log, { live, userSource: new UserSource(db, target, live, log), maintenance: new Maintenance(db, target, config, log) });
 }
 

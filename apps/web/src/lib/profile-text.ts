@@ -35,8 +35,6 @@ export function issueText(t: TFunction, issue: ProfileIssue): string {
       return t('profileIssues.generated_writable', p);
     case 'required_column_unset':
       return t('profileIssues.required_column_unset', p);
-    case 'server_assigned_key':
-      return t('profileIssues.server_assigned_key', p);
     case 'default_not_used':
       return t('profileIssues.default_not_used', p);
     case 'reference_not_synced':
@@ -47,6 +45,10 @@ export function issueText(t: TFunction, issue: ProfileIssue): string {
       return t('profileIssues.reserved_client_name', p);
     case 'filter_invalid':
       return t('profileIssues.filter_invalid', p);
+    case 'soft_delete_column':
+      return p.column ? t('profileIssues.soft_delete_column', p) : t('profileIssues.soft_delete_no_column', p);
+    case 'soft_delete_value':
+      return t('profileIssues.soft_delete_value', p);
     case 'not_tracked':
       return t('profileIssues.not_tracked', p);
     case 'tracking_broken':

@@ -28,6 +28,8 @@ export const logicalTypeSchema = z.union([
       'date',
       /** Date and time, ISO 8601. */
       'datetime',
+      /** Time of day without date and zone, "HH:MM:SS[.fff]". */
+      'time',
       /** UUID, lower-case text. */
       'guid',
       /** Bytes, base64 on the wire. */

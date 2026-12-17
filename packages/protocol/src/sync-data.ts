@@ -41,6 +41,11 @@ export interface HandshakeResult {
   resnapshot: string[];
   /** Every table the device gets, with the hash to keep once its snapshot is complete. */
   tables: Record<string, string>;
+  /**
+   * Tables whose rows depend on more than the row itself (the filter reads other tables or the
+   * time): after pulling, check them with /check. Missing from servers that cannot.
+   */
+  verify?: string[];
   installationId: string | null;
   /** Continue pulling after this. */
   cursor: number;
@@ -83,4 +88,47 @@ export interface PullResult {
   cursor: number;
   /** More changes are waiting: pull again. */
   more: boolean;
+}
+
+/** What a set of rows is called between server and device: opaque; equal means the same rows. */
+const rowStateSchema = z.string().regex(/^\d{1,15}\.[0-9a-f]{32}$/, 'Not a row state of this server');
+
+/** POST /sync/v1/check: which of these tables have other rows for the device than it holds. */
+export const checkRowsSchema = z.object({
+  token: z.string().min(1),
+  /** Table → the state /keys gave for the rows the device holds; null: not known. */
+  tables: z.record(z.string(), rowStateSchema.nullable()),
+});
+export type CheckRowsInput = z.input<typeof checkRowsSchema>;
+
+export interface CheckRowsResult {
+  /** Get the keys of these with /keys. */
+  changed: string[];
+}
+
+/** POST /sync/v1/keys: the keys of all rows the device must hold of a table, in key order. */
+export const keysSchema = z.object({
+  token: z.string().min(1),
+  table: z.string().min(1),
+  /** `next` and `state` of the previous answer; null for the first. */
+  after: z.string().min(1).max(10_000).nullable().default(null),
+  state: rowStateSchema.nullable().default(null),
+  /** Keys per page: the `limit` the device uses with /snapshot to load a page's rows. */
+  limit: z.number().int().min(1).max(5000).default(500),
+});
+export type KeysInput = z.input<typeof keysSchema>;
+
+export interface KeysPage {
+  /** /snapshot with this `after` and the same `limit` gives these rows. */
+  after: string | null;
+  /** Key values in the order of the table's primary key. */
+  keys: WireValue[][];
+}
+
+export interface KeysResult {
+  pages: KeysPage[];
+  /** Pass as `after` for more; null: these were the last. */
+  next: string | null;
+  /** The state of all keys so far; with the last answer: of the table's rows. */
+  state: string;
 }

@@ -68,6 +68,16 @@ describe('diffSchemas', () => {
     expect(diff(V1, structuredClone(V1))).toEqual({ ops: [], resnapshot: [] });
   });
 
+  it('loads a table again when other rows count as deleted', () => {
+    const softDelete = { column: 'delflag', type: { kind: 'bool' as const }, value: true, live: false };
+    const on = withTable(V1, 'customers', { ...customers, softDelete });
+    expect(diff(V1, on)).toEqual({ ops: [], resnapshot: ['customers'] });
+    expect(diff(on, V1).resnapshot).toEqual(['customers']);
+    expect(diff(on, withTable(V1, 'customers', { ...customers, softDelete: { ...softDelete, value: false } })).resnapshot).toEqual(['customers']);
+    expect(diff(on, structuredClone(on)).resnapshot).toEqual([]);
+    expect(JSON.stringify(toDeviceSchema(on))).not.toContain('delflag');
+  });
+
   it('adds a column and loads the table again', () => {
     const to = withTable(V1, 'customers', { ...customers, columns: [...customers.columns, col('phone')] });
     expect(diff(V1, to)).toEqual({ ops: [{ op: 'addColumn', table: 'customers', column: { name: 'phone', type: { kind: 'text' }, nullable: true, required: false, direction: 'twoWay' } }], resnapshot: ['customers'] });

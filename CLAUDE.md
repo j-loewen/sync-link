@@ -35,10 +35,11 @@ apps/server/src/   index.ts (starts both listeners, or runs a cli.ts command), a
                    (services/sync.ts = handshake, snapshot, pull; push.ts = applying device changes;
                    conflicts.ts = the manual conflict queue; user-source.ts = users imported from a query;
                    sync-log.ts = what devices did; maintenance.ts = hourly pruning; dashboard.ts), live/hub.ts (WebSocket notifications:
-                   change poller, admin events; routes call it after changes devices must hear about)
+                   change poller, re-check of filters that depend on more than the row, admin events; routes call it after changes devices must hear about)
 apps/server/test/  vitest; helpers.ts has makeApps() and a browser-like client(); fake-device.ts follows
                    the client contract in memory (sync-pull.test.ts compares it with the database)
 apps/web/src/      admin SPA: pages/, api.ts, router.tsx, i18n.ts, locales/en.json
+                   components/Fill.tsx = pages as high as the window with scrolling lists/tables (use it for long ones)
 packages/protocol/ zod schemas + types of the device protocol and admin API (TS source, no build);
                    logical-types.ts = the database-neutral column types; schema.ts = device schema + ops;
                    sync-data.ts = handshake/snapshot/pull; sync-push.ts = push; sync-live.ts = WebSocket;
@@ -112,6 +113,8 @@ samples/           sample.sql: sample business database (`npm run sample-db` cre
 - **A device must be able to continue after any interruption.** The server keeps no per-device progress;
   what makes a device load a table again is the table hash (`services/sync.ts`): anything that changes
   which rows or values a device holds must change the hash. Follow the client contract in docs/protocol.md.
+  Filters that depend on more than the row (core's `dependsOnMoreThanRow`: subqueries, the time) are in the
+  handshake's `verify`: devices compare their keys with the server's after pulling (`/check`, `/keys`).
   Recorded deletes are pruned only up to `_sl_meta.pruned_version`; a cursor below it means a full reload.
 - **The client contract lives in three places**: `clients/core` (the real client), its C# port
   `clients/dotnet/src/SyncLink.Client` and `apps/server/test/fake-device.ts` (the server tests' device). A
@@ -122,6 +125,9 @@ samples/           sample.sql: sample business database (`npm run sample-db` cre
   (conflicts, read-only columns, defaults), the device converges without pulling its own changes.
   A batch is applied once (`_sl_batches`, same transaction); permissions always come from the latest
   profile version, names from the version the device pushed for.
+- **Soft delete is a property of published tables** (`PublishedTable.softDelete`, resolved by core's `resolveSoftDelete`
+  from the database's setting and the table's own, whatever the direction). Marked rows do not exist for devices:
+  read rows with `filterFor` (its `without`), and in pushes look rows up with `Applier.find`.
 - **Client code stays small and browser-safe.** `protocol`, `core`, `client-core` are `sideEffects: false`: no
   import side effects; constants a client needs at run time go in `protocol/src/constants.ts` (no zod), or the
   Cordova bundle pulls in every schema (its test checks the size). No Node APIs in client-core.

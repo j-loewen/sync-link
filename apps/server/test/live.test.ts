@@ -152,6 +152,28 @@ describe('live notifications: changes', () => {
   });
 });
 
+describe('live notifications: filters that depend on more than the row', () => {
+  it('tells devices when another table gives them other rows', async () => {
+    // technicians is neither in the profile nor tracked: nothing records its changes.
+    const regions = { ...REGIONS, filter: 'id IN (SELECT region_id FROM technicians WHERE login = {{user.username}})' };
+    const w = await world({ env: POLL, live: { checkMs: 100 }, tables: [regions, CUSTOMERS] });
+    const { device, live } = await online(w);
+    await device.sync();
+    await live.quiet();
+
+    await w.other.run('UPDATE technicians SET region_id = 2 WHERE id = 1');
+    expect(await live.next()).toEqual({ type: 'sync', reason: 'changes' });
+    // Once, also before the device synchronized.
+    await live.quiet();
+    await device.sync();
+    expect(device.rows().regions?.map((r) => r.id)).toEqual([2]);
+    await live.quiet();
+
+    await w.other.run('UPDATE technicians SET region_id = 1 WHERE id = 1');
+    expect(await live.next()).toEqual({ type: 'sync', reason: 'changes' });
+  });
+});
+
 describe('live notifications: admin changes', () => {
   it('tells the users of a profile about a new version', async () => {
     const w = await world({ env: POLL });

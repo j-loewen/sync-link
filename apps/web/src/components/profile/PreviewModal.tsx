@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { Alert, Badge, Group, Loader, Modal, ScrollArea, Select, Stack, Table, Text } from '@mantine/core';
+import { Alert, Badge, Group, Loader, Modal, Select, Stack, Table, Text } from '@mantine/core';
 import { useTranslation } from 'react-i18next';
 import { parseFilter } from '@sync-link/core';
 import type { PreviewValue, ProfileTable } from '@sync-link/protocol';
 import { errorMessage } from '../../api';
 import { usePreview } from '../../profiles';
 import { useDevices, useUsers } from '../../users';
+import { Scroll } from '../Fill';
 
 /** The rows a chosen user (and device) would get of the table as it is edited now. */
 export function PreviewModal({ table, opened, onClose }: { table: ProfileTable; opened: boolean; onClose: () => void }) {
@@ -71,8 +72,8 @@ export function PreviewModal({ table, opened, onClose }: { table: ProfileTable; 
                 {preview.data.rows.length < preview.data.matching && ` ${t('preview.first', { count: preview.data.rows.length })}`}
               </Text>
               {preview.data.rows.length > 0 && (
-                <ScrollArea.Autosize mah={420}>
-                  <Table striped withTableBorder fz="xs">
+                <Scroll mah="60dvh">
+                  <Table striped withTableBorder fz="xs" stickyHeader>
                     <Table.Thead>
                       <Table.Tr>
                         {preview.data.columns.map((c) => (
@@ -99,7 +100,7 @@ export function PreviewModal({ table, opened, onClose }: { table: ProfileTable; 
                       ))}
                     </Table.Tbody>
                   </Table>
-                </ScrollArea.Autosize>
+                </Scroll>
               )}
             </>
           )

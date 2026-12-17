@@ -8,6 +8,7 @@ import { conflict, notFound } from '../lib/errors';
 import type { TargetDb } from '../target/target-db';
 import { checkProfile } from './profile-check';
 import { findProfile, getProfile, latestVersion } from './profiles';
+import { softDeleteSetting } from './soft-delete';
 
 /**
  * Publishes the saved draft as the next version, checked against the database as it is now.
@@ -23,7 +24,7 @@ export async function publishProfile(db: Db, target: TargetDb, id: string, { dry
     if (dryRun) return { issues, changes: null, unchanged: false, published: false, version: latest?.version ?? null };
     throw conflict('The profile has errors: fix them before publishing', 'profile_invalid', { issues });
   }
-  const schema = buildPublishedSchema(profile.draft, database);
+  const schema = buildPublishedSchema(profile.draft, database, softDeleteSetting(db));
   const changes = diffSchemas(latest?.schema ?? null, schema);
   const unchanged = latest !== undefined && JSON.stringify(latest.schema) === JSON.stringify(schema);
   if (dryRun || unchanged) return { issues, changes, unchanged, published: false, version: latest?.version ?? null };

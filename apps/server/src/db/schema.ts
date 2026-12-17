@@ -220,7 +220,7 @@ export const conflicts = sqliteTable(
     deviceTable: text('device_table').notNull(),
     /** Key columns (server names) with their values. */
     key: text('key', { mode: 'json' }).$type<TypedWireValue[]>().notNull(),
-    /** Server column and type; null for `delete`. */
+    /** Server column and type; for `delete` the column that marks the row as deleted (`deviceValue` in it), null: the row is removed. */
     column: text('column', { mode: 'json' }).$type<{ name: string; type: LogicalType } | null>(),
     baseValue: text('base_value', { mode: 'json' }).$type<WireValue>(),
     serverValue: text('server_value', { mode: 'json' }).$type<WireValue>(),

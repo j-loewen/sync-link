@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { applySchemaOps } from '@sync-link/core';
-import type { DeviceSchema, HandshakeResult, PullResult, PushChange, PushResult, SchemaRef, SnapshotResult, WireRow } from '@sync-link/protocol';
+import type { CheckRowsResult, DeviceSchema, HandshakeResult, KeysPage, KeysResult, PullResult, PushChange, PushResult, SchemaRef, SnapshotResult, WireRow } from '@sync-link/protocol';
 import type { deviceClient } from './helpers';
 
 export class HandshakeRequired extends Error {}
@@ -19,6 +19,12 @@ export class FakeDevice {
   cursor: number | null = null;
   /** Hashes of tables whose snapshot is complete. */
   hashes: Record<string, string> = {};
+  /** The server's state for exactly the rows a table holds; kept only while that is sure. */
+  rowStates: Record<string, string> = {};
+  /** Behaves like a client from before /check. */
+  oldClient = false;
+  /** Tables the last sync had to get the keys of. */
+  corrected: string[] = [];
   /** table → key (JSON of the key values) → row */
   data = new Map<string, Map<string, WireRow>>();
   /** table → key → the row as the device last got it from the server (the bases of its changes). */
@@ -182,6 +188,8 @@ export class FakeDevice {
         }
       }
     }
+    if (h.reset || h.ops.length > 0) this.rowStates = {};
+    for (const name of h.resnapshot) delete this.rowStates[name];
     this.schema = applySchemaOps(this.schema, h.ops);
     this.ref = h.profile ? { profileId: h.profile.id, version: h.profile.version } : null;
     this.installationId = h.installationId;
@@ -214,6 +222,8 @@ export class FakeDevice {
     this.sending = null;
     res.results.forEach((r, i) => {
       const c = batch.changes[i]!;
+      // The app changed which rows the table holds, or the server does.
+      if (c.op !== 'update' || r.row === null) delete this.rowStates[c.table];
       const sentRow = c.op === 'insert' ? c.row : c.key;
       let key = this.keyOf(c.table, sentRow);
       if (r.key) {
@@ -266,6 +276,9 @@ export class FakeDevice {
   async pullPage(): Promise<PullResult> {
     const res = await this.call<PullResult>('/sync/v1/pull', { token: this.token, cursor: this.cursor, limit: this.pageSize });
     for (const change of res.changes) {
+      // A row comes or goes: the table's state is no longer known.
+      const held = this.data.get(change.table)?.has(this.keyOf(change.table, change.op === 'upsert' ? change.row : change.key)) ?? false;
+      if (held !== (change.op === 'upsert')) delete this.rowStates[change.table];
       if (change.op === 'upsert') this.receive(change.table, change.row);
       else this.forget(change.table, this.keyOf(change.table, change.key));
     }
@@ -273,13 +286,44 @@ export class FakeDevice {
     return res;
   }
 
-  /** A whole sync: handshake, push, ops, snapshots, pulls; again from the handshake when the server asks for it. */
+  /** Corrects tables whose rows depend on more than the row itself; returns those that had to be looked at. */
+  async verify(tables: string[]): Promise<string[]> {
+    const { changed } = await this.call<CheckRowsResult>('/sync/v1/check', { token: this.token, tables: Object.fromEntries(tables.map((t) => [t, this.rowStates[t] ?? null])) });
+    for (const table of changed) await this.correctRows(table);
+    return changed;
+  }
+
+  /** Gets the keys of all rows the table must hold, removes the other rows and loads the missing ones. */
+  private async correctRows(table: string) {
+    const pages: KeysPage[] = [];
+    let next: string | null = null;
+    let state: string | null = null;
+    do {
+      const res: KeysResult = await this.call<KeysResult>('/sync/v1/keys', { token: this.token, table, after: next, state, limit: this.pageSize });
+      pages.push(...res.pages);
+      ({ next, state } = res);
+    } while (next !== null);
+    const wanted = new Set(pages.flatMap((p) => p.keys.map((k) => JSON.stringify(k))));
+    const rows = this.rowsOf(this.data, table);
+    delete this.rowStates[table];
+    for (const key of [...rows.keys()]) if (!wanted.has(key)) this.forget(table, key);
+    // Rows with a local delete not sent yet are missing on purpose.
+    const missing = (p: KeysPage) => p.keys.some((k) => !rows.has(JSON.stringify(k)) && this.pendingColumns(table, JSON.stringify(k)) === null);
+    for (const { after } of pages.filter(missing)) {
+      const page = await this.call<SnapshotResult>('/sync/v1/snapshot', { token: this.token, table, after, limit: this.pageSize });
+      for (const row of page.rows) this.receive(table, row);
+    }
+    if (rows.size === wanted.size && [...rows.keys()].every((k) => wanted.has(k))) this.rowStates[table] = state;
+  }
+
+  /** A whole sync: handshake, push, ops, snapshots, pulls, checking rows; again from the handshake when the server asks for it. */
   async sync(): Promise<HandshakeResult> {
     for (let attempt = 0; attempt < 5; attempt++) {
       try {
         const h = await this.handshake();
         for (const table of h.resnapshot) await this.snapshot(table);
         while ((await this.pullPage()).more);
+        this.corrected = h.verify?.length && !this.oldClient ? await this.verify(h.verify) : [];
         return h;
       } catch (err) {
         if (!(err instanceof HandshakeRequired)) throw err;

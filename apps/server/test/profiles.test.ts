@@ -119,13 +119,13 @@ describe('profile validation', () => {
     await browser.put('/api/variables', [{ name: 'region_id', type: 'number' }]);
     await browser.post('/api/tracking/install', { tables: [{ name: 'customers' }, { name: 'regions' }] });
     const ok = (await browser.post('/api/profiles/validate', { tables: [customers, regions] })).json() as ProfileValidation;
-    // customers.id is INTEGER PRIMARY KEY: the database assigns it, which is only worth a warning.
-    expect(ok).toEqual({ issues: [expect.objectContaining({ severity: 'warning', code: 'server_assigned_key', table: 'customers' })], databaseChecked: true });
+    // customers.id is INTEGER PRIMARY KEY: the database assigns it, which needs nothing from the admin.
+    expect(ok).toEqual({ issues: [], databaseChecked: true });
 
     const res = (await browser.post('/api/profiles/validate', {
       tables: [{ ...customers, filter: 'region_id = {{user.area}}', columns: customers.columns.filter((c) => c.name !== 'id') }],
     })).json() as ProfileValidation;
-    expect(res.issues.map((i) => i.code).sort()).toEqual(['primary_key_not_selected', 'reference_not_synced', 'server_assigned_key', 'unknown_variable']);
+    expect(res.issues.map((i) => i.code).sort()).toEqual(['primary_key_not_selected', 'reference_not_synced', 'unknown_variable']);
   });
 
   it('still checks what it can without a database', async () => {

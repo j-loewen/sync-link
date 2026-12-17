@@ -129,8 +129,8 @@ describe('validateProfile', () => {
     expect(codes([orders({ direction: 'serverToClient', insertDefaults: {} }), regions])).toEqual([]);
   });
 
-  it('warns about server-assigned keys of tables devices insert into', () => {
-    expect(codes([orders(), { ...regions, direction: 'twoWay' }])).toEqual(['warning:server_assigned_key']);
+  it('accepts keys the database assigns: devices use temporary ones', () => {
+    expect(codes([orders(), { ...regions, direction: 'twoWay' }])).toEqual([]);
   });
 
   it('warns about references to tables outside the profile', () => {

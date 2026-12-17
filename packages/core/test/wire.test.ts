@@ -23,6 +23,12 @@ describe('wire values', () => {
     expect(toWire(T('guid'), 'A4E8D3B2-91F5-4E1A-B7C6-55D0E2F8A913')).toBe('a4e8d3b2-91f5-4e1a-b7c6-55d0e2f8a913');
     expect(toWire(T('datetime'), '2026-12-15 10:00:00')).toBe('2026-12-15T10:00:00');
     expect(toWire(T('date'), '2026-12-15')).toBe('2026-12-15');
+    expect(toWire(T('time'), '08:30:00.0000000')).toBe('08:30:00');
+    expect(toWire(T('time'), '08:30:00.1200000')).toBe('08:30:00.12');
+    expect(toWire(T('time'), '23:59:59.1234567')).toBe('23:59:59.1234567');
+    expect(toWire(T('time'), '08:30')).toBe('08:30');
+    // A duration in MySQL.
+    expect(toWire(T('time'), '-100:00:00.000')).toBe('-100:00:00');
     expect(toWire(T('binary'), new Uint8Array([1, 2, 255]))).toBe('AQL/');
     expect(toWire(T('text'), null)).toBeNull();
     expect(toWire(T('string', { maxLength: 5 }), 12)).toBe('12');

@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { LogicalType } from './logical-types';
 
 /** Database types sync-link can connect to (DB_TYPE). */
@@ -56,4 +57,23 @@ export interface DbTable {
 /** GET /api/database/schema: the tables of the target database (sync-link's own _sl_* objects excluded). */
 export interface DbSchema {
   tables: DbTable[];
+}
+
+/**
+ * How the database's applications mark deleted rows instead of removing them: rows with `value` in
+ * `column` count as deleted. It applies to the tables of sync profiles that have the column, from the
+ * next publishing on; each table can differ (ProfileTable.softDelete). The value is text, read as
+ * the column's type ("1" for a boolean too).
+ */
+export const softDeleteSettingSchema = z
+  .object({ enabled: z.boolean(), column: z.string().trim().max(128).default(''), value: z.string().trim().max(200).default('') })
+  .refine((s) => !s.enabled || s.column !== '', { path: ['column'], message: 'Required' })
+  .refine((s) => !s.enabled || s.value !== '', { path: ['value'], message: 'Required' });
+export type SoftDeleteSetting = z.infer<typeof softDeleteSettingSchema>;
+
+/** GET, PUT /api/database/soft-delete */
+export interface SoftDeleteDto {
+  setting: SoftDeleteSetting;
+  /** Profiles whose published version does something else with deleted rows: they must be published again. */
+  outdated: { id: string; name: string }[];
 }

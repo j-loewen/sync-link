@@ -28,6 +28,14 @@ namespace SyncLink.Client.Tests
             Assert.Equal("2026-12-20T15:30:00Z", Wire.FromApp(T("datetime"), new DateTime(2026, 12, 20, 15, 30, 0, DateTimeKind.Utc)));
             Assert.Equal("2026-12-20T15:30:00.25", Wire.FromApp(T("datetime"), new DateTime(2026, 12, 20, 15, 30, 0, 250, DateTimeKind.Unspecified)));
             Assert.Equal("2026-12-20T15:30:00+01:00", Wire.FromApp(T("datetime"), new DateTimeOffset(2026, 12, 20, 15, 30, 0, TimeSpan.FromHours(1))));
+            Assert.Equal("08:30:00", Wire.FromApp(T("time"), new TimeSpan(8, 30, 0)));
+            Assert.Equal("08:30:00.25", Wire.FromApp(T("time"), new TimeSpan(0, 8, 30, 0, 250)));
+            Assert.Equal("15:30:00", Wire.FromApp(T("time"), new DateTime(2026, 12, 20, 15, 30, 0)));
+#if NET6_0_OR_GREATER
+            Assert.Equal("08:30:00", Wire.FromApp(T("time"), new TimeOnly(8, 30)));
+#endif
+            // A duration is no time of day.
+            Assert.NotNull(Wire.Check(T("time"), Wire.FromApp(T("time"), TimeSpan.FromHours(26))));
             Assert.Equal("24.90", Wire.FromApp(T("decimal", precision: 10, scale: 2), 24.90m));
             Assert.Equal("12", Wire.FromApp(T("decimal"), 12));
             Assert.Equal(7L, Wire.FromApp(T("int32"), 7m));
@@ -49,12 +57,20 @@ namespace SyncLink.Client.Tests
             Assert.Equal("2.5", Wire.FromDb(T("text"), 2.5));
             Assert.Equal("6f1c2a7e-3b0d-4c47-9a51-0d6f7b2e9c11", Wire.FromDb(T("guid"), Guid.Parse("6F1C2A7E-3B0D-4C47-9A51-0D6F7B2E9C11")));
             Assert.Equal("2026-12-20", Wire.FromDb(T("date"), new DateTime(2026, 12, 20)));
+            Assert.Equal("08:30:00", Wire.FromDb(T("time"), "08:30:00.0000000"));
+            Assert.Equal("08:30:00.5", Wire.FromDb(T("time"), new TimeSpan(0, 8, 30, 0, 500)));
+            Assert.Equal("-26:00:00", Wire.FromDb(T("time"), TimeSpan.FromHours(-26)));
         }
 
         [Fact]
         public void GivesRowValuesAsNetTypes()
         {
-            var row = new WireRow { ["id"] = "6f1c2a7e-3b0d-4c47-9a51-0d6f7b2e9c11", ["price"] = "24.90", ["n"] = 5L, ["on"] = "2026-12-20", ["pic"] = "AAEC/w==" };
+            var row = new WireRow { ["id"] = "6f1c2a7e-3b0d-4c47-9a51-0d6f7b2e9c11", ["price"] = "24.90", ["n"] = 5L, ["on"] = "2026-12-20", ["pic"] = "AAEC/w==", ["opens"] = "08:30:00.5", ["lasts"] = "-26:00:00" };
+            Assert.Equal(new TimeSpan(0, 8, 30, 0, 500), row.Get<TimeSpan>("opens"));
+            Assert.Equal(TimeSpan.FromHours(-26), row.Get<TimeSpan?>("lasts"));
+#if NET6_0_OR_GREATER
+            Assert.Equal(new TimeOnly(8, 30, 0, 500), row.Get<TimeOnly>("opens"));
+#endif
             Assert.Equal(Guid.Parse("6f1c2a7e-3b0d-4c47-9a51-0d6f7b2e9c11"), row.Get<Guid>("id"));
             Assert.Equal(24.90m, row.Get<decimal>("price"));
             Assert.Equal(5, row.Get<int>("n"));

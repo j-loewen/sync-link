@@ -68,6 +68,11 @@ function canonical(type: LogicalType, v: WireValue): string | boolean | null {
       return `s:${String(v).toLowerCase()}`;
     case 'datetime':
       return `s:${String(v).replace(/^(\d{4}-\d\d-\d\d) /, '$1T')}`;
+    case 'time': {
+      // "08:30" is "08:30:00.000".
+      const m = TIME.exec(String(v));
+      return m ? `s:${m[1]}:${m[2] ?? '00'}.${(m[3] ?? '').replace(/0+$/, '')}` : `s:${String(v)}`;
+    }
     default:
       return `s:${String(v)}`;
   }
@@ -93,6 +98,7 @@ export function canonicalDecimal(text: string): string | null {
 const GUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 const DATE = /^(\d{4})-(\d\d)-(\d\d)$/;
 const DATETIME = /^\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d(\.\d{1,9})?)?(Z|[+-]\d\d:?\d\d)?$/;
+const TIME = /^((?:[01]\d|2[0-3]):[0-5]\d)(?::([0-5]\d)(?:\.(\d{1,9}))?)?$/;
 const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 const INT64_MIN = -(2n ** 63n);
 const INT64_MAX = 2n ** 63n - 1n;
@@ -137,6 +143,8 @@ export function checkWire(type: LogicalType, value: WireValue): string | null {
     }
     case 'datetime':
       return typeof value === 'string' && DATETIME.test(value) && !Number.isNaN(Date.parse(value.replace(' ', 'T'))) ? null : expected('a date and time (ISO 8601)');
+    case 'time':
+      return typeof value === 'string' && TIME.test(value) ? null : expected('a time of day (HH:MM:SS)');
     case 'binary':
       return typeof value === 'string' && BASE64.test(value) ? null : expected('base64');
   }

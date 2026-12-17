@@ -2,7 +2,8 @@ import type { LogicalType } from '@sync-link/protocol';
 
 /**
  * Maps a PostgreSQL column type (`format_type()` of the column, or of a domain's base type) to a
- * logical type. Returns null for types devices cannot hold (arrays, ranges, geometry, intervals, ...).
+ * logical type. Returns null for types devices cannot hold (arrays, ranges, geometry, intervals,
+ * times with a zone, ...).
  * `kind` is pg_type.typtype: e (enum) is text; other non-base types are not supported.
  */
 export function postgresLogicalType(formatted: string, kind = 'b'): LogicalType | null {
@@ -36,6 +37,8 @@ export function postgresLogicalType(formatted: string, kind = 'b'): LogicalType 
     case 'timestamp without time zone':
     case 'timestamp with time zone':
       return { kind: 'datetime' };
+    case 'time without time zone':
+      return { kind: 'time' };
     case 'character varying':
     case 'character':
     case 'bpchar':

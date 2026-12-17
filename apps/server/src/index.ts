@@ -30,7 +30,7 @@ try {
 const db = openConfigDb(config.configDbPath);
 const log = createLogger(config);
 const target = new TargetDb(config.targetDb, log);
-const live = new LiveHub(db, target, log, { pollMs: config.livePollMs });
+const live = new LiveHub(db, target, log, { pollMs: config.livePollMs, checkMs: config.liveCheckMs });
 const userSource = new UserSource(db, target, live, log);
 const maintenance = new Maintenance(db, target, config, log);
 const services = { live, userSource, maintenance };

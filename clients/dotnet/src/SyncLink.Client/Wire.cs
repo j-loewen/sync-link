@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 namespace SyncLink.Client
 {
     /// <summary>
-    /// Values on the wire, by logical type (docs/protocol.md, "Values"): string, text, date, datetime
+    /// Values on the wire, by logical type (docs/protocol.md, "Values"): string, text, date, datetime, time
     /// are strings; int32 and float numbers; int64 a number while it is a safe integer (±2^53), else a
     /// decimal string; decimal a string (exact); bool true/false; guid a lower-case string; binary base64.
     /// In .NET a wire value is a string, long, double, bool or null.
@@ -70,7 +70,7 @@ namespace SyncLink.Client
 
         /// <summary>
         /// A value of the app as the wire value of a column: Guid, DateTime, DateTimeOffset, DateOnly,
-        /// decimal, byte[] and all number types become what the column's type sends. Strings stay as
+        /// TimeSpan, TimeOnly, decimal, byte[] and all number types become what the column's type sends. Strings stay as
         /// they are. A value that does not fit is left for <see cref="Check"/> to refuse.
         /// </summary>
         public static object? FromApp(LogicalType type, object? value)
@@ -87,14 +87,20 @@ namespace SyncLink.Client
                     return g.ToString("D");
                 case byte[] bytes:
                     return Convert.ToBase64String(bytes);
+                case TimeSpan ts:
+                    return FormatTime(ts);
                 case DateTimeOffset dto:
+                    if (type.Kind == "time") return FormatTime(dto.TimeOfDay);
                     return type.Kind == "date" ? dto.ToString("yyyy'-'MM'-'dd", Invariant) : FormatDateTime(dto.DateTime, dto.Offset);
                 case DateTime dt:
+                    if (type.Kind == "time") return FormatTime(dt.TimeOfDay);
                     if (type.Kind == "date") return dt.ToString("yyyy'-'MM'-'dd", Invariant);
                     return FormatDateTime(dt, dt.Kind == DateTimeKind.Utc ? TimeSpan.Zero : dt.Kind == DateTimeKind.Local ? TimeZoneInfo.Local.GetUtcOffset(dt) : (TimeSpan?)null);
 #if NET6_0_OR_GREATER
                 case DateOnly d:
                     return d.ToString("yyyy'-'MM'-'dd", Invariant);
+                case TimeOnly t:
+                    return FormatTime(t.ToTimeSpan());
 #endif
                 case decimal m:
                     if (type.Kind == "float") return Number((double)m);
@@ -127,16 +133,38 @@ namespace SyncLink.Client
             return s + (o < TimeSpan.Zero ? "-" : "+") + Math.Abs(o.Hours).ToString("D2", Invariant) + ":" + Math.Abs(o.Minutes).ToString("D2", Invariant);
         }
 
+        /// <summary>"08:30:00", with fractions only when there are (durations of a day and more: "26:00:00").</summary>
+        internal static string FormatTime(TimeSpan t)
+        {
+            var ticks = Math.Abs(t.Ticks);
+            var s = (t.Ticks < 0 ? "-" : "") + (ticks / TimeSpan.TicksPerHour).ToString("D2", Invariant)
+                + ":" + (ticks / TimeSpan.TicksPerMinute % 60).ToString("D2", Invariant) + ":" + (ticks / TimeSpan.TicksPerSecond % 60).ToString("D2", Invariant);
+            var fraction = ticks % TimeSpan.TicksPerSecond;
+            return fraction == 0 ? s : s + "." + fraction.ToString("D7", Invariant).TrimEnd('0');
+        }
+
+        private static TimeSpan ParseTime(string s)
+        {
+            var m = TimeText.Match(s);
+            if (!m.Success) throw new FormatException($"Not a time: {s}");
+            long Part(int i) => m.Groups[i].Success ? long.Parse(m.Groups[i].Value, Invariant) : 0;
+            var fraction = m.Groups[5].Success ? long.Parse(m.Groups[5].Value.PadRight(7, '0').Substring(0, 7), Invariant) : 0;
+            var ticks = Part(2) * TimeSpan.TicksPerHour + Part(3) * TimeSpan.TicksPerMinute + Part(4) * TimeSpan.TicksPerSecond + fraction;
+            return new TimeSpan(m.Groups[1].Length > 0 ? -ticks : ticks);
+        }
+
         /// <summary>A moment as JavaScript's toISOString writes it (the protocol's changedAt and clientTime).</summary>
         public static string Iso(DateTimeOffset moment) =>
             moment.UtcDateTime.ToString("yyyy'-'MM'-'dd'T'HH':'mm':'ss'.'fff'Z'", Invariant);
 
         private static readonly Regex DateTimeWithSpace = new Regex(@"^(\d{4}-\d\d-\d\d) (\d\d:)", RegexOptions.CultureInvariant);
+        private static readonly Regex TimeText = new Regex(@"^(-?)(\d{1,4}):([0-5]\d)(?::([0-5]\d)(?:\.(\d{1,9}))?)?$", RegexOptions.CultureInvariant);
+        private static readonly Regex TimeZeros = new Regex(@"^(-?\d+:\d\d:\d\d)(?:\.0+|(\.\d*[1-9])0+)$", RegexOptions.CultureInvariant);
         private static readonly Regex Digits = new Regex(@"^-?\d+$", RegexOptions.CultureInvariant);
 
         /// <summary>
         /// A value read from a local database as the wire value of its column (stores use it). It
-        /// takes what ADO.NET readers return: numbers, strings, byte[], DateTime, Guid, bool.
+        /// takes what ADO.NET readers return: numbers, strings, byte[], DateTime, TimeSpan, Guid, bool.
         /// </summary>
         public static object? FromDb(LogicalType type, object? value)
         {
@@ -149,6 +177,8 @@ namespace SyncLink.Client
                     return Convert.ToBase64String(bytes);
                 case Guid g:
                     return g.ToString("D");
+                case TimeSpan ts:
+                    return FormatTime(ts);
                 case DateTime dt:
                     return type.Kind == "date" ? dt.ToString("yyyy'-'MM'-'dd", Invariant) : FormatDateTime(dt, dt.Kind == DateTimeKind.Utc ? TimeSpan.Zero : (TimeSpan?)null);
                 case DateTimeOffset dto:
@@ -185,6 +215,8 @@ namespace SyncLink.Client
                     return Text(value).ToLowerInvariant();
                 case "datetime":
                     return DateTimeWithSpace.Replace(Text(value), "$1T$2");
+                case "time":
+                    return TimeZeros.Replace(Text(value), "$1$2");
                 default:
                     return value is bool b ? b : (object)Text(value);
             }
@@ -246,10 +278,12 @@ namespace SyncLink.Client
             else if (type == typeof(string)) result = Text(value);
             else if (type == typeof(Guid)) result = Guid.Parse(Text(value));
             else if (type == typeof(byte[])) result = Convert.FromBase64String(Text(value));
+            else if (type == typeof(TimeSpan)) result = ParseTime(Text(value));
             else if (type == typeof(DateTimeOffset)) result = DateTimeOffset.Parse(Text(value), Invariant, DateTimeStyles.AssumeUniversal);
             else if (type == typeof(DateTime)) result = DateTime.Parse(Text(value), Invariant, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal);
 #if NET6_0_OR_GREATER
             else if (type == typeof(DateOnly)) result = DateOnly.ParseExact(Text(value), "yyyy-MM-dd", Invariant);
+            else if (type == typeof(TimeOnly)) result = TimeOnly.FromTimeSpan(ParseTime(Text(value)));
 #endif
             else if (type == typeof(decimal)) result = value is string ds ? decimal.Parse(ds, NumberStyles.Float, Invariant) : Convert.ToDecimal(value, Invariant);
             else if (type == typeof(bool)) result = value is bool bv ? bv : Convert.ToDouble(value, Invariant) != 0;
@@ -262,6 +296,7 @@ namespace SyncLink.Client
         private static readonly Regex GuidPattern = new Regex(@"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", RegexOptions.CultureInvariant);
         private static readonly Regex DatePattern = new Regex(@"^(\d{4})-(\d\d)-(\d\d)$", RegexOptions.CultureInvariant);
         private static readonly Regex DateTimePattern = new Regex(@"^(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d)(:(\d\d)(\.\d{1,9})?)?(Z|[+-]\d\d:?\d\d)?$", RegexOptions.CultureInvariant);
+        private static readonly Regex TimePattern = new Regex(@"^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d{1,9})?)?$", RegexOptions.CultureInvariant);
         private static readonly Regex Base64Pattern = new Regex(@"^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$", RegexOptions.CultureInvariant);
         private static readonly Regex DecimalPattern = new Regex(@"^([+-]?)(\d*)(?:\.(\d*))?$", RegexOptions.CultureInvariant);
 
@@ -319,6 +354,8 @@ namespace SyncLink.Client
                         && (!m.Groups[7].Success || int.Parse(m.Groups[7].Value, Invariant) <= 59);
                     return ok ? null : Expected("a date and time (ISO 8601)");
                 }
+                case "time":
+                    return value is string tod && TimePattern.IsMatch(tod) ? null : Expected("a time of day (HH:MM:SS)");
                 case "binary":
                     return value is string b && Base64Pattern.IsMatch(b) ? null : Expected("base64");
                 default:

@@ -306,6 +306,105 @@ describe('getting data: handshake, snapshot, pull', () => {
   });
 });
 
+/** Reads a table that is neither in the profile nor tracked. */
+const MY_REGION = { ...REGIONS, filter: 'id IN (SELECT region_id FROM technicians WHERE login = {{user.username}})' };
+
+describe('getting data: filters that depend on more than the row', () => {
+  it('corrects the rows when only another table changed', async () => {
+    const w = await world({ tables: [MY_REGION, CUSTOMERS, WORK_ORDERS, PRODUCTS, LINES] });
+    const d = await w.device('tablet-1', 2);
+    const h = await d.sync();
+    expect(h.verify).toEqual(['regions', 'work_orders']);
+    await w.expectInSync(d);
+    expect(d.rows().regions?.map((r) => r.id)).toEqual([1]);
+    // Nothing changed: the device's rows are confirmed without reading their keys.
+    await d.sync();
+    expect(d.corrected).toEqual([]);
+
+    // A table the server does not track.
+    await w.other.run('UPDATE technicians SET region_id = 2 WHERE id = 1');
+    await d.sync();
+    expect(d.corrected).toEqual(['regions']);
+    expect(d.rows().regions?.map((r) => r.id)).toEqual([2]);
+
+    // A customer comes with its orders (more than a page), another one leaves with its.
+    for (let i = 0; i < 5; i++) {
+      await w.other.run("INSERT INTO work_orders (id, customer_id, status) VALUES (?, 3, 'open')", `D00D0000-0000-4000-8000-00000000000${i}`);
+    }
+    await d.sync();
+    expect(d.rows().work_orders).toHaveLength(1);
+    await w.other.run('UPDATE customers SET region_id = 1 WHERE id = 3');
+    await w.other.run('UPDATE customers SET region_id = 2 WHERE id = 1');
+    const again = await d.sync();
+    expect(again.resnapshot).toEqual([]);
+    expect(d.corrected).toEqual(['work_orders']);
+    expect(d.rows().work_orders).toHaveLength(6);
+    await w.expectInSync(d);
+
+    // An order of its own rows changes: no reason to look at the keys. A new one is.
+    await w.other.run("UPDATE work_orders SET status = 'done' WHERE customer_id = 3");
+    await d.sync();
+    expect(d.corrected).toEqual([]);
+    await w.other.run("INSERT INTO work_orders (id, customer_id, status) VALUES ('D00D0000-0000-4000-8000-0000000000FF', 3, 'open')");
+    await d.sync();
+    expect(d.corrected).toEqual(['work_orders']);
+    await w.expectInSync(d);
+  });
+
+  it('notices a pushed row that leaves again because of another table', async () => {
+    const w = await world();
+    const d = await w.device();
+    await d.sync();
+    const states = { ...d.rowStates };
+    const id = '11111111-2222-4333-8444-555555555555';
+    d.insert('work_orders', { id, customer_id: 2, technician_id: null, scheduled_on: null, status: 'open', note: null, updated_at: '2026-12-15T08:00:00' });
+    await d.pushAll();
+    // The server's rows are those of the last check again; the device holds one more.
+    await w.other.run('UPDATE customers SET region_id = 2 WHERE id = 2');
+    await d.sync();
+    expect(d.row('work_orders', { id })).toBeUndefined();
+    expect(d.rowStates).toEqual(states);
+    await w.expectInSync(d);
+  });
+
+  it('leaves clients alone that do not know of it', async () => {
+    const w = await world();
+    const d = await w.device();
+    d.oldClient = true;
+    await d.sync();
+    await w.other.run('UPDATE customers SET region_id = 2 WHERE id = 1');
+    await d.sync();
+    expect(d.rows().customers?.map((c) => c.id)).toEqual([2]);
+    expect(d.rows().work_orders).toHaveLength(1);
+    d.oldClient = false;
+    await d.sync();
+    await w.expectInSync(d);
+  });
+
+  it('checks requests, and logs only failures', async () => {
+    const w = await world();
+    const d = await w.device();
+    await d.sync();
+    const post = async (url: string, body: object) => {
+      const res = await d.http.post(url, { token: d.token, ...body });
+      return [res.statusCode, (res.json() as { error?: string }).error];
+    };
+    const state = d.rowStates.work_orders!;
+    expect(state).toMatch(/^1\.[0-9a-f]{32}$/);
+    expect(await post('/sync/v1/check', { tables: { work_orders: state } })).toEqual([200, undefined]);
+    expect(await post('/sync/v1/check', { tables: { work_orders: 'x' } })).toEqual([400, 'bad_request']);
+    expect(await post('/sync/v1/check', { tables: { work_order_lines: null } })).toEqual([400, 'unknown_table']);
+    expect(await post('/sync/v1/keys', { table: 'nope' })).toEqual([400, 'unknown_table']);
+    expect(await post('/sync/v1/keys', { table: 'work_orders', state: '1.zz' })).toEqual([400, 'bad_request']);
+    expect(await post('/sync/v1/check', { token: 'old', tables: {} })).toEqual([409, 'handshake_required']);
+    expect(await post('/sync/v1/keys', { token: 'old', table: 'work_orders' })).toEqual([409, 'handshake_required']);
+    for (const url of ['/sync/v1/check', '/sync/v1/keys']) {
+      expect((await w.sync.inject({ method: 'POST', url, payload: {} })).statusCode).toBe(401);
+      expect((await w.browser.post(url, {})).statusCode).toBe(404);
+    }
+  });
+});
+
 describe('getting data: randomized', () => {
   it('keeps devices equal to the database through random writes, syncs and interruptions', async () => {
     const w = await world();
@@ -324,12 +423,11 @@ describe('getting data: randomized', () => {
     for (let step = 0; step < 250; step++) {
       const r = random();
       if (r < 0.55) {
-        // Another application writes. Only customers without work orders change region: a work
-        // order's filter depends on its customer, which is not recorded as a change of the order.
+        // Another application writes. Customers take their work orders to another region with them.
         const own = await customers();
         const write = pick([
           async () => await w.other.run('INSERT INTO customers (id, name, region_id) VALUES (?, ?, ?)', nextCustomer++, `c${step}`, pick([1, 2])),
-          async () => own.length && (await w.other.run('UPDATE customers SET name = ?, region_id = ? WHERE id = ?', `n${step}`, pick([1, 2]), pick(own))),
+          async () => await w.other.run('UPDATE customers SET name = ?, region_id = ? WHERE id = ?', `n${step}`, pick([1, 2]), pick([1, 2, 3, ...own])),
           async () => own.length && (await w.other.run('DELETE FROM customers WHERE id = ?', pick(own))),
           async () => await w.other.run('UPDATE customers SET email = ? WHERE id = ?', `e${step}@example.com`, pick([1, 2, 3])),
           async () => await w.other.run('UPDATE products SET stock = stock + 1, price = ? WHERE sku = ?', Math.round(random() * 10000) / 100, pick(['FLT-100', 'VLV-220', 'SRV-HR'])),

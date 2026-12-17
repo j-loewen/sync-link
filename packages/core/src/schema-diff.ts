@@ -43,8 +43,8 @@ export function diffSchemas(from: PublishedSchema | null, to: PublishedSchema): 
 function diffTable(a: PublishedTable, b: PublishedTable): { ops: SchemaOp[]; reload: boolean } {
   const table = b.name;
   const ops: SchemaOp[] = [];
-  // Other rows (filter) or rows that now come from the server (direction): load them again.
-  let reload = a.filter !== b.filter || a.direction !== b.direction;
+  // Other rows (filter, rows marked as deleted) or rows that now come from the server (direction): load them again.
+  let reload = a.filter !== b.filter || a.direction !== b.direction || marksDeleted(a) !== marksDeleted(b);
 
   const before = new Map(a.columns.map((c) => [c.source, c]));
   const after = new Set(b.columns.map((c) => c.source));
@@ -82,6 +82,9 @@ function renames(pairs: [string, string][], make: (name: string, to: string) => 
   if (moves.every(([, b]) => !current.has(b.toLowerCase()))) return moves.map(([a, b]) => make(a, b));
   return [...moves.map(([a], i) => make(a, `${TEMP}${i}`)), ...moves.map(([, b], i) => make(`${TEMP}${i}`, b))];
 }
+
+/** The rows that count as deleted. */
+const marksDeleted = (t: PublishedTable) => JSON.stringify(t.softDelete ? [t.softDelete.column, t.softDelete.value] : null);
 
 const references = (t: PublishedTable) => JSON.stringify(t.foreignKeys ?? []);
 

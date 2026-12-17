@@ -343,6 +343,8 @@ namespace SyncLink.Client
         public List<SchemaOp> Ops { get; set; } = new List<SchemaOp>();
         public List<string> Resnapshot { get; set; } = new List<string>();
         public Dictionary<string, string> Tables { get; set; } = new Dictionary<string, string>();
+        /// <summary>Tables whose rows depend on more than the row itself; missing from older servers.</summary>
+        public List<string>? Verify { get; set; }
         public string? InstallationId { get; set; }
         public long Cursor { get; set; }
         public string Token { get; set; } = "";
@@ -352,6 +354,27 @@ namespace SyncLink.Client
     {
         public List<WireRow> Rows { get; set; } = new List<WireRow>();
         public string? Next { get; set; }
+    }
+
+    internal sealed class CheckRowsResult
+    {
+        public List<string> Changed { get; set; } = new List<string>();
+    }
+
+    internal sealed class KeysPage
+    {
+        public string? After { get; set; }
+        public List<List<JsonElement>> Keys { get; set; } = new List<List<JsonElement>>();
+
+        /// <summary>The keys as <see cref="Rows.RowId"/> has them.</summary>
+        public IEnumerable<string> RowIds() => Keys.Select(k => Json.Serialize(k.Select(Json.ToValue).ToList()));
+    }
+
+    internal sealed class KeysResult
+    {
+        public List<KeysPage> Pages { get; set; } = new List<KeysPage>();
+        public string? Next { get; set; }
+        public string State { get; set; } = "";
     }
 
     internal sealed class WireChange

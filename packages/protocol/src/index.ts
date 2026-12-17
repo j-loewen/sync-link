@@ -14,6 +14,7 @@ export * from './admin-monitoring';
 export * from './health';
 export * from './logical-types';
 export * from './profile';
+export * from './profile-export';
 export * from './schema';
 export * from './sync-auth';
 export * from './sync-data';

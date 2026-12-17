@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Alert, Badge, Button, Card, Code, Group, Loader, SegmentedControl, Stack, Table, Text, Title, Tooltip } from '@mantine/core';
+import { Alert, Badge, Button, Code, Group, Loader, SegmentedControl, Table, Text, Title, Tooltip } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useTranslation } from 'react-i18next';
 import type { ConflictDto, WireValue } from '@sync-link/protocol';
 import { errorMessage } from '../api';
+import { FillPage, Scroll, TableCard } from '../components/Fill';
 import { useConflicts, useResolveConflict } from '../conflicts';
 import { dateTime, timeAgo } from '../lib/format';
 
@@ -13,7 +14,7 @@ export function ConflictsPage() {
   const [state, setState] = useState<'open' | 'resolved'>('open');
   const conflicts = useConflicts(state);
   return (
-    <Stack>
+    <FillPage>
       <Title order={2}>{t('nav.conflicts')}</Title>
       <Text size="sm" c="dimmed" maw={720}>
         {t('conflicts.intro')}
@@ -27,7 +28,7 @@ export function ConflictsPage() {
           { value: 'resolved', label: t('conflicts.resolved') },
         ]}
       />
-      <Card withBorder>
+      <TableCard>
         {conflicts.isPending ? (
           <Loader />
         ) : conflicts.isError ? (
@@ -39,8 +40,8 @@ export function ConflictsPage() {
         ) : (
           <ConflictTable conflicts={conflicts.data} />
         )}
-      </Card>
-    </Stack>
+      </TableCard>
+    </FillPage>
   );
 }
 
@@ -50,8 +51,8 @@ function ConflictTable({ conflicts }: { conflicts: ConflictDto[] }) {
   const decide = (c: ConflictDto, use: 'server' | 'device') =>
     resolve.mutate({ id: c.id, use }, { onError: (err) => notifications.show({ color: 'red', message: errorMessage(err) }) });
   return (
-    <Table.ScrollContainer minWidth={900}>
-      <Table verticalSpacing={8}>
+    <Scroll>
+      <Table verticalSpacing={8} stickyHeader miw={900}>
         <Table.Thead>
           <Table.Tr>
             <Table.Th>{t('conflicts.when')}</Table.Th>
@@ -118,7 +119,7 @@ function ConflictTable({ conflicts }: { conflicts: ConflictDto[] }) {
           ))}
         </Table.Tbody>
       </Table>
-    </Table.ScrollContainer>
+    </Scroll>
   );
 }
 

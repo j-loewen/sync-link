@@ -145,6 +145,30 @@ describe('sqlite: filters', () => {
     expect((await d.previewRows({ table: customers, columns: ['id'], orderBy: ['id'], filter: null, limit: 10 })).total).toBe(3);
   });
 
+  it('leaves out rows marked as deleted, not those without a value', async () => {
+    const d = await open(sampleDb());
+    const left = async (sql: string[], params: number[], without: { column: string; value: string | number | boolean }) => {
+      const f = { sql, params, without };
+      expect(await d.checkFilter(customers, f)).toBeNull();
+      const preview = await d.previewRows({ table: customers, columns: ['id'], orderBy: ['id'], filter: f, limit: 10 });
+      const rows = await d.snapshotRows({ table: customers, columns: ['id'], key: ['id'], after: null, filter: f, limit: 10 });
+      expect(rows).toHaveLength(preview.matching);
+      return preview.matching;
+    };
+    const all = await left(['1 = 1'], [], { column: 'id', value: 999 });
+    expect(await left(['1 = 1'], [], { column: 'id', value: 1 })).toBe(all - 1);
+    expect(await left(['region_id = ', ' -- north'], [1], { column: 'id', value: 1 })).toBe(1);
+    expect(await left(['1 = 1'], [], { column: 'email', value: 'nobody@example.com' })).toBe(all); // also rows without an address
+    expect(await left(['1 = 1'], [], { column: 'name', value: 'Hotel Sonnenhof' })).toBe(all - 1);
+    expect(await d.checkFilter(customers, { sql: ['1 = 1'], params: [], without: { column: 'nope', value: 1 } })).not.toBeNull();
+    // Yes/no columns.
+    const technicians = (without?: { column: string; value: boolean }) =>
+      d.previewRows({ table: { schema: null, name: 'technicians' }, columns: ['id'], orderBy: ['id'], filter: { sql: ['1 = 1'], params: [], without }, limit: 10 });
+    const [active, inactive] = [await technicians({ column: 'active', value: false }), await technicians({ column: 'active', value: true })];
+    expect(active.matching).toBeGreaterThan(0);
+    expect(active.matching + inactive.matching).toBe(active.total);
+  });
+
   it('previews the matching rows with bound values', async () => {
     const d = await open(sampleDb());
     const result = await d.previewRows({ table: customers, columns: ['id', 'name'], orderBy: ['id'], filter: filter(['region_id = ', ''], [1]), limit: 1 });

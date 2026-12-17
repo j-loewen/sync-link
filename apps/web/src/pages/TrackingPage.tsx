@@ -7,11 +7,12 @@ import { useTranslation } from 'react-i18next';
 import type { TrackingTableDto } from '@sync-link/protocol';
 import { errorMessage } from '../api';
 import { ConfirmModal } from '../components/ConfirmModal';
+import { FillPage, fillClasses, Scroll, TableCard } from '../components/Fill';
 import { useDatabaseStatus } from '../database';
 import { tableLabel, timeAgo } from '../lib/format';
 import { TRACKING_STATE_COLOR, trackingStateHint, trackingStateText } from '../lib/tracking-text';
 import { usePrune } from '../monitoring';
-import { useInstallTracking, useRemoveTracking, useTracking, useUninstallTracking } from '../tracking';
+import { needsTracking, useInstallTracking, useRemoveTracking, useTracking, useUninstallTracking } from '../tracking';
 
 const notifyError = (err: unknown) => notifications.show({ color: 'red', message: errorMessage(err) });
 
@@ -29,7 +30,7 @@ export function TrackingPage() {
   const [removing, setRemoving] = useState(false);
 
   const data = overview.data;
-  const missing = (data?.tables ?? []).filter((x) => x.profiles.length > 0 && x.hasPrimaryKey && x.state !== 'ok' && x.state !== 'table_missing');
+  const missing = (data?.tables ?? []).filter((x) => x.profiles.length > 0 && needsTracking(x));
   const rows = (data?.tables ?? []).filter((x) => x.name.toLowerCase().includes(search.trim().toLowerCase()));
   const busy = install.isPending || uninstall.isPending || removeAll.isPending;
 
@@ -37,7 +38,7 @@ export function TrackingPage() {
     uninstall.mutate({ tables: [{ schema: table.schema, name: table.name }], force }, { onSuccess: () => setStopping(null), onError: notifyError });
 
   return (
-    <Stack>
+    <FillPage>
       <Title order={2}>{t('nav.tracking')}</Title>
       <Text size="sm" c="dimmed" maw={760}>
         {t('tracking.intro')}
@@ -124,100 +125,102 @@ export function TrackingPage() {
               )}
             </Card>
 
-            <Card withBorder>
-              <Stack gap="sm">
+            <TableCard>
+              <Stack gap="sm" className={fillClasses.fit}>
                 <TextInput placeholder={t('tracking.search')} leftSection={<IconSearch size={14} />} value={search} onChange={(e) => setSearch(e.currentTarget.value)} maw={320} />
-                <Table verticalSpacing={6}>
-                  <Table.Thead>
-                    <Table.Tr>
-                      <Table.Th>{t('tracking.table')}</Table.Th>
-                      <Table.Th>{t('tracking.stateLabel')}</Table.Th>
-                      <Table.Th>{t('tracking.profiles')}</Table.Th>
-                      <Table.Th>{t('tracking.lastChange')}</Table.Th>
-                      <Table.Th>
-                        <Tooltip label={t('tracking.deletesKeptHint')} multiline w={320}>
-                          <span>{t('tracking.deletesKept')}</span>
-                        </Tooltip>
-                      </Table.Th>
-                      <Table.Th />
-                    </Table.Tr>
-                  </Table.Thead>
-                  <Table.Tbody>
-                    {rows.map((row) => {
-                      const hint = trackingStateHint(t, row.state);
-                      return (
-                        <Table.Tr key={`${row.schema ?? ''}.${row.name}`}>
-                          <Table.Td>
-                            <Text size="sm" fw={500}>
-                              {tableLabel(row)}
-                            </Text>
-                          </Table.Td>
-                          <Table.Td>
-                            <Tooltip label={hint} disabled={!hint} multiline w={320}>
-                              <Badge color={TRACKING_STATE_COLOR[row.state]} variant="light">
-                                {trackingStateText(t, row.state)}
-                              </Badge>
-                            </Tooltip>
-                          </Table.Td>
-                          <Table.Td>
-                            <Group gap={4}>
-                              {row.profiles.map((p) => (
-                                <Badge
-                                  key={p.id}
-                                  variant="outline"
-                                  color="gray"
-                                  tt="none"
-                                  style={{ cursor: 'pointer' }}
-                                  renderRoot={(props) => <Link {...props} to="/profiles/$profileId" params={{ profileId: p.id }} />}
-                                >
-                                  {p.name}
+                <Scroll>
+                  <Table verticalSpacing={6} stickyHeader miw={760}>
+                    <Table.Thead>
+                      <Table.Tr>
+                        <Table.Th>{t('tracking.table')}</Table.Th>
+                        <Table.Th>{t('tracking.stateLabel')}</Table.Th>
+                        <Table.Th>{t('tracking.profiles')}</Table.Th>
+                        <Table.Th>{t('tracking.lastChange')}</Table.Th>
+                        <Table.Th>
+                          <Tooltip label={t('tracking.deletesKeptHint')} multiline w={320}>
+                            <span>{t('tracking.deletesKept')}</span>
+                          </Tooltip>
+                        </Table.Th>
+                        <Table.Th />
+                      </Table.Tr>
+                    </Table.Thead>
+                    <Table.Tbody>
+                      {rows.map((row) => {
+                        const hint = trackingStateHint(t, row.state);
+                        return (
+                          <Table.Tr key={`${row.schema ?? ''}.${row.name}`}>
+                            <Table.Td>
+                              <Text size="sm" fw={500}>
+                                {tableLabel(row)}
+                              </Text>
+                            </Table.Td>
+                            <Table.Td>
+                              <Tooltip label={hint} disabled={!hint} multiline w={320}>
+                                <Badge color={TRACKING_STATE_COLOR[row.state]} variant="light">
+                                  {trackingStateText(t, row.state)}
                                 </Badge>
-                              ))}
-                            </Group>
-                          </Table.Td>
-                          <Table.Td>
-                            <Text size="sm" c="dimmed">
-                              {row.state === 'not_tracked' ? '' : row.lastChangeAt ? timeAgo(row.lastChangeAt) : t('tracking.noChanges')}
-                            </Text>
-                          </Table.Td>
-                          <Table.Td>
-                            <Text size="sm" c="dimmed">
-                              {row.deletedRows ?? ''}
-                            </Text>
-                          </Table.Td>
-                          <Table.Td>
-                            <Group gap="xs" justify="flex-end" wrap="nowrap">
-                              {row.state === 'not_tracked' ? (
-                                row.hasPrimaryKey ? (
-                                  <Button size="xs" variant="light" disabled={busy} onClick={() => install.mutate([{ schema: row.schema, name: row.name }], { onError: notifyError })}>
-                                    {t('tracking.track')}
-                                  </Button>
-                                ) : (
-                                  <Text size="xs" c="dimmed">
-                                    {t('tracking.noPrimaryKey')}
-                                  </Text>
-                                )
-                              ) : (
-                                <>
-                                  {(row.state === 'triggers_missing' || row.state === 'key_changed') && (
-                                    <Button size="xs" color="orange" disabled={busy} onClick={() => install.mutate([{ schema: row.schema, name: row.name }], { onError: notifyError })}>
-                                      {t('tracking.repair')}
+                              </Tooltip>
+                            </Table.Td>
+                            <Table.Td>
+                              <Group gap={4}>
+                                {row.profiles.map((p) => (
+                                  <Badge
+                                    key={p.id}
+                                    variant="outline"
+                                    color="gray"
+                                    tt="none"
+                                    style={{ cursor: 'pointer' }}
+                                    renderRoot={(props) => <Link {...props} to="/profiles/$profileId" params={{ profileId: p.id }} />}
+                                  >
+                                    {p.name}
+                                  </Badge>
+                                ))}
+                              </Group>
+                            </Table.Td>
+                            <Table.Td>
+                              <Text size="sm" c="dimmed">
+                                {row.state === 'not_tracked' ? '' : row.lastChangeAt ? timeAgo(row.lastChangeAt) : t('tracking.noChanges')}
+                              </Text>
+                            </Table.Td>
+                            <Table.Td>
+                              <Text size="sm" c="dimmed">
+                                {row.deletedRows ?? ''}
+                              </Text>
+                            </Table.Td>
+                            <Table.Td>
+                              <Group gap="xs" justify="flex-end" wrap="nowrap">
+                                {row.state === 'not_tracked' ? (
+                                  row.hasPrimaryKey ? (
+                                    <Button size="xs" variant="light" disabled={busy} onClick={() => install.mutate([{ schema: row.schema, name: row.name }], { onError: notifyError })}>
+                                      {t('tracking.track')}
                                     </Button>
-                                  )}
-                                  <Button size="xs" variant="subtle" color="red" disabled={busy} onClick={() => (row.profiles.length > 0 ? setStopping(row) : stop(row, false))}>
-                                    {t('tracking.stop')}
-                                  </Button>
-                                </>
-                              )}
-                            </Group>
-                          </Table.Td>
-                        </Table.Tr>
-                      );
-                    })}
-                  </Table.Tbody>
-                </Table>
+                                  ) : (
+                                    <Text size="xs" c="dimmed">
+                                      {t('tracking.noPrimaryKey')}
+                                    </Text>
+                                  )
+                                ) : (
+                                  <>
+                                    {(row.state === 'triggers_missing' || row.state === 'key_changed') && (
+                                      <Button size="xs" color="orange" disabled={busy} onClick={() => install.mutate([{ schema: row.schema, name: row.name }], { onError: notifyError })}>
+                                        {t('tracking.repair')}
+                                      </Button>
+                                    )}
+                                    <Button size="xs" variant="subtle" color="red" disabled={busy} onClick={() => (row.profiles.length > 0 ? setStopping(row) : stop(row, false))}>
+                                      {t('tracking.stop')}
+                                    </Button>
+                                  </>
+                                )}
+                              </Group>
+                            </Table.Td>
+                          </Table.Tr>
+                        );
+                      })}
+                    </Table.Tbody>
+                  </Table>
+                </Scroll>
               </Stack>
-            </Card>
+            </TableCard>
           </>
         )
       )}
@@ -242,6 +245,6 @@ export function TrackingPage() {
       >
         {t('tracking.removeAllConfirm')}
       </ConfirmModal>
-    </Stack>
+    </FillPage>
   );
 }

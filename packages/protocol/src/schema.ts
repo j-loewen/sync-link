@@ -1,6 +1,7 @@
 import { z } from 'zod';
-import { logicalTypeSchema } from './logical-types';
+import { logicalTypeSchema, type LogicalType } from './logical-types';
 import { SYNC_DIRECTIONS, type ConflictPolicy } from './profile';
+import type { WireValue } from './sync-data';
 
 /**
  * The structure of a device's database, as published from a sync profile, and the operations that
@@ -100,6 +101,15 @@ export interface PublishedColumn extends SchemaColumn {
   conflictPolicy: ConflictPolicy;
 }
 
+/** Rows with `value` in `column` (server name) count as deleted; a device's delete sets it. */
+export interface PublishedSoftDelete {
+  column: string;
+  type: LogicalType;
+  value: WireValue;
+  /** The column's value in rows that are not deleted; missing when it is not known. */
+  live?: WireValue;
+}
+
 export interface PublishedTable extends Omit<SchemaTable, 'columns'> {
   source: { schema: string | null; name: string };
   columns: PublishedColumn[];
@@ -109,6 +119,8 @@ export interface PublishedTable extends Omit<SchemaTable, 'columns'> {
   insertDefaults: Record<string, string>;
   /** The table's policy: for a device's delete of a row the server changed. Missing in versions published before it existed. */
   conflictPolicy?: ConflictPolicy;
+  /** Missing: rows devices delete are removed. */
+  softDelete?: PublishedSoftDelete;
 }
 
 /** A published version of a profile: frozen, so devices can be moved from one version to the next. */

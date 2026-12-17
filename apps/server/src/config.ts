@@ -35,6 +35,11 @@ export interface AppConfig {
    * (LIVE_POLL_SECONDS: seconds, decimals allowed, 0.1–300).
    */
   livePollMs: number;
+  /**
+   * How often the rows of connected devices are compared with their filters where these depend on
+   * other tables or the time, in ms (LIVE_CHECK_SECONDS, 10–86400).
+   */
+  liveCheckMs: number;
   /** Days the sync log keeps its entries (SYNC_LOG_DAYS, 1–3650). */
   syncLogDays: number;
   /**
@@ -189,6 +194,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     webDist: env.WEB_DIST,
     logLevel: env.LOG_LEVEL ?? 'info',
     livePollMs: seconds(env, 'LIVE_POLL_SECONDS', 2, 0.1, 300),
+    liveCheckMs: seconds(env, 'LIVE_CHECK_SECONDS', 300, 10, 86_400),
     syncLogDays: days(env, 'SYNC_LOG_DAYS', 30),
     trackingKeepDays: days(env, 'TRACKING_KEEP_DAYS', 30),
     syncCorsOrigins: corsOrigins(env.SYNC_CORS_ORIGINS),

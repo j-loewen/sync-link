@@ -51,7 +51,7 @@ describe('mysql: logical types and values', () => {
     expect(mysqlLogicalType('varbinary(16)')).toEqual({ kind: 'binary' });
     expect(mysqlLogicalType('longblob')).toEqual({ kind: 'binary' });
     // Devices cannot hold these.
-    expect(mysqlLogicalType('time')).toBeNull();
+    expect(mysqlLogicalType('time(3)')).toEqual({ kind: 'time' });
     expect(mysqlLogicalType('point')).toBeNull();
     expect(mysqlLogicalType('bit(8)')).toBeNull();
   });
@@ -154,7 +154,7 @@ describe.skipIf(!server)('mysql: introspection', () => {
       ['feeling', { kind: 'text' }, false],
       ['data', expect.objectContaining({ kind: 'text' }), false],
       ['at', { kind: 'datetime' }, false],
-      ['t', null, false],
+      ['t', { kind: 'time' }, false],
       ['code', { kind: 'string', maxLength: 40 }, false],
       ['flag', { kind: 'bool' }, false],
       ['note', { kind: 'string', maxLength: 10 }, false],
@@ -188,6 +188,30 @@ describe.skipIf(!server)('mysql: filters', () => {
       await expect(d.previewRows({ table: customers, columns: ['id'], orderBy: ['id'], filter: filter([f]), limit: 10 }), f).rejects.toMatchObject({ code: 'filter_invalid' });
     }
     expect(await sql.column('SELECT count(*) FROM customers')).toEqual([3]);
+  });
+
+  it('leaves out rows marked as deleted, not those without a value', async () => {
+    const { d } = await open();
+    const left = async (sql: string[], params: number[], without: { column: string; value: string | number | boolean }) => {
+      const f = { sql, params, without };
+      expect(await d.checkFilter(customers, f)).toBeNull();
+      const preview = await d.previewRows({ table: customers, columns: ['id'], orderBy: ['id'], filter: f, limit: 10 });
+      const rows = await d.snapshotRows({ table: customers, columns: ['id'], key: ['id'], after: null, filter: f, limit: 10 });
+      expect(rows).toHaveLength(preview.matching);
+      return preview.matching;
+    };
+    const all = await left(['1 = 1'], [], { column: 'id', value: 999 });
+    expect(await left(['1 = 1'], [], { column: 'id', value: 1 })).toBe(all - 1);
+    expect(await left(['region_id = ', ' -- north'], [1], { column: 'id', value: 1 })).toBe(1);
+    expect(await left(['1 = 1'], [], { column: 'email', value: 'nobody@example.com' })).toBe(all); // also rows without an address
+    expect(await left(['1 = 1'], [], { column: 'name', value: 'Hotel Sonnenhof' })).toBe(all - 1);
+    expect(await d.checkFilter(customers, { sql: ['1 = 1'], params: [], without: { column: 'nope', value: 1 } })).not.toBeNull();
+    // Yes/no columns.
+    const technicians = (without?: { column: string; value: boolean }) =>
+      d.previewRows({ table: { schema: null, name: 'technicians' }, columns: ['id'], orderBy: ['id'], filter: { sql: ['1 = 1'], params: [], without }, limit: 10 });
+    const [active, inactive] = [await technicians({ column: 'active', value: false }), await technicians({ column: 'active', value: true })];
+    expect(active.matching).toBeGreaterThan(0);
+    expect(active.matching + inactive.matching).toBe(active.total);
   });
 
   it('previews the matching rows with bound values', async () => {

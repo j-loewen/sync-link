@@ -35,6 +35,9 @@ export function toMssql(type: LogicalType, v: WireValue): unknown {
       return typeof v === 'string' ? Buffer.from(v, 'base64') : v;
     case 'datetime':
       return typeof v === 'string' ? mssqlDatetime(v) : v;
+    case 'time':
+      // SQL Server refuses more than seven digits.
+      return typeof v === 'string' ? v.replace(/(\.\d{7})\d+$/, '$1') : v;
     case 'int64':
       return typeof v === 'string' && /^-?\d+$/.test(v) ? BigInt(v) : v;
     default:

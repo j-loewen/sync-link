@@ -1,6 +1,7 @@
-import type { DbForeignKey, DbSchema, DeviceSchema, ProfileTable, PublishedSchema, PublishedTable, SchemaForeignKey, SchemaTable } from '@sync-link/protocol';
+import type { DbForeignKey, DbSchema, DeviceSchema, ProfileTable, PublishedSchema, PublishedTable, SchemaForeignKey, SchemaTable, SoftDeleteSetting } from '@sync-link/protocol';
 import { acceptsFromClient, effectiveDirection } from './modes';
-import { isRequiredColumn } from './validate-profile';
+import { resolveSoftDelete } from './soft-delete';
+import { isRequiredColumn, serverAssignedKeyColumn } from './validate-profile';
 
 const tableKey = (schema: string | null, name: string) => `${schema ?? ''}.${name}`.toLowerCase();
 
@@ -9,7 +10,7 @@ const tableKey = (schema: string | null, name: string) => `${schema ?? ''}.${nam
  * direction and policy of every column. The profile must have passed validation without errors
  * against this database; anything it refers to that is missing throws.
  */
-export function buildPublishedSchema(tables: ProfileTable[], database: DbSchema): PublishedSchema {
+export function buildPublishedSchema(tables: ProfileTable[], database: DbSchema, softDeleteSetting: SoftDeleteSetting | null = null): PublishedSchema {
   const synced = new Map(tables.map((t) => [tableKey(t.schema, t.name), t]));
   /** References between synchronized columns, in device names. */
   const foreignKeys = (t: ProfileTable, fks: DbForeignKey[]): SchemaForeignKey[] => {
@@ -30,8 +31,8 @@ export function buildPublishedSchema(tables: ProfileTable[], database: DbSchema)
       if (!db) throw new Error(`Table ${t.name} is not in the database`);
       const dbColumns = new Map(db.columns.map((c) => [c.name, c]));
       const deviceName = new Map(t.columns.map((c) => [c.name, c.clientName]));
-      const pk = db.primaryKey.map((n) => dbColumns.get(n));
       const fks = foreignKeys(t, db.foreignKeys);
+      const { softDelete } = resolveSoftDelete(t, db, softDeleteSetting);
       return {
         source: { schema: db.schema, name: db.name },
         name: t.clientName,
@@ -41,7 +42,7 @@ export function buildPublishedSchema(tables: ProfileTable[], database: DbSchema)
           if (name === undefined) throw new Error(`Primary key column ${n} of ${t.name} is not synchronized`);
           return name;
         }),
-        serverAssignedKey: pk.length === 1 && pk[0]?.autoIncrement === true,
+        serverAssignedKey: serverAssignedKeyColumn(db) !== undefined,
         columns: t.columns.map((c) => {
           const d = dbColumns.get(c.name);
           if (!d?.type) throw new Error(`Column ${c.name} of ${t.name} is missing or has no sync type`);
@@ -61,6 +62,7 @@ export function buildPublishedSchema(tables: ProfileTable[], database: DbSchema)
         insertDefaults: t.insertDefaults,
         conflictPolicy: t.conflictPolicy,
         ...(fks.length > 0 && { foreignKeys: fks }),
+        ...(softDelete && { softDelete }),
       };
     }),
   };

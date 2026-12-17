@@ -58,7 +58,7 @@ export async function buildSyncApp(config: AppConfig, db: Db, target: TargetDb, 
   app.get('/sync/health', async (): Promise<SyncHealth> => ({ ok: true, app: APP_ID, protocolVersions: [PROTOCOL_VERSION] }));
 
   await app.register(syncAuthRoutes, { db, live, userSource });
-  await app.register(syncDataRoutes, { db, target });
+  await app.register(syncDataRoutes, { db, target, live });
 
   /** Live notifications: tells the device when to sync (docs/protocol.md, "Live notifications"). */
   app.get('/sync/v1/live', { websocket: true }, (socket, req) => live.accept(socket, req));

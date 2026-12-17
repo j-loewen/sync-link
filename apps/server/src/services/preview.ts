@@ -1,15 +1,18 @@
 import { and, eq } from 'drizzle-orm';
-import { availableVariables, parseFilter, templateValues } from '@sync-link/core';
+import { availableVariables, parseFilter, resolveSoftDelete, templateValues } from '@sync-link/core';
 import type { PreviewResult, PreviewValue, ProfileTable } from '@sync-link/protocol';
 import type { Db } from '../db';
 import { devices, syncUsers } from '../db/schema';
 import { badRequest } from '../lib/errors';
 import type { TargetDb } from '../target/target-db';
+import { softDeleteSetting } from './soft-delete';
+import { filterFor } from './sync';
 import { listVariables } from './variables';
 
 /**
  * The rows of a table (as edited, saved or not) that a user's device would get: the filter run
- * with the user's variable values, bound as parameters exactly as the sync will do it.
+ * with the user's variable values, bound as parameters exactly as the sync will do it, without rows
+ * marked as deleted.
  */
 export async function previewTable(
   db: Db,
@@ -38,12 +41,13 @@ export async function previewTable(
     user: { id: user.id, username: user.username, displayName: user.displayName, variables: user.variables },
     device: device ? { id: device.clientId } : null,
   });
+  const { softDelete } = resolveSoftDelete(table, dbTable, softDeleteSetting(db));
   const result = await target.run((d) =>
     d.previewRows({
       table: { schema: table.schema, name: table.name },
       columns: columns.map((c) => c.name),
       orderBy: dbTable.primaryKey,
-      filter: table.filter.trim() === '' ? null : { sql: filter.sql, params: filter.variables.map((n) => values[n] ?? null) },
+      filter: filterFor({ filter: table.filter.trim(), ...(softDelete && { softDelete }) }, values),
       limit,
     }),
   );

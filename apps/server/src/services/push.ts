@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { acceptsFromClient, asSingleVariable, checkWire, decideConflict, mergeColumn, sameWire, sendsToClient, toWire } from '@sync-link/core';
-import { DialectError, type SqlFilter, type TableRef, type TypedValue, type WriteSession } from '@sync-link/dialects';
+import { DialectError, type CurrentRow, type RowKey, type SqlFilter, type TableRef, type TypedValue, type WriteSession } from '@sync-link/dialects';
 import type {
   DbSchema,
   PublishedColumn,
@@ -48,6 +48,7 @@ interface Outcome extends Omit<PushChangeResult, 'row'> {
 
 interface ManualConflict {
   kind: 'update' | 'delete';
+  /** For `delete` with soft delete: the column that marks the row, `device` the value; else null. */
   column: { name: string; type: TypedWireValue['type'] } | null;
   base: WireValue;
   server: WireValue;
@@ -182,6 +183,18 @@ class Applier {
     }
   }
 
+  /** Whether the row is marked as deleted (soft delete): for devices it does not exist. */
+  private async marked(t: Target, key: RowKey): Promise<boolean> {
+    const { softDelete } = t.current!;
+    return softDelete !== undefined && !(await this.s.matches(t.source, key, filterFor({ filter: '', softDelete }, {})));
+  }
+
+  /** The row with a key; null when there is none, or it is marked as deleted. */
+  private async find(t: Target, key: TypedWireValue[], columns: string[]): Promise<CurrentRow | null> {
+    const row = await this.s.readRow(t.source, key, columns);
+    return row && !(await this.marked(t, row.key)) ? row : null;
+  }
+
   /** The row's key (server columns), temporary keys replaced by those the server gave them. */
   private async key(t: Target, sent: WireRow): Promise<TypedWireValue[]> {
     const key: TypedWireValue[] = [];
@@ -230,24 +243,34 @@ class Applier {
     const current = t.current!;
     const keyNames = new Set(t.key!.map((k) => k.name));
     const temporary = current.serverAssignedKey && typeof key[0]!.value === 'number' && key[0]!.value < 0;
+    let deleted: CurrentRow | null = null;
     if (!temporary) {
       const existing = await this.s.readRow(t.source, key, []);
+      if (existing && (await this.marked(t, existing.key))) deleted = existing;
       // The key exists already (inserted on the server or by another device): merged like an
       // update that does not know what it started from.
-      if (existing) return this.update(t, Object.fromEntries(Object.entries(row).filter(([n]) => !keyNames.has(n))), {}, key, time);
+      else if (existing) return this.update(t, Object.fromEntries(Object.entries(row).filter(([n]) => !keyNames.has(n))), {}, key, time);
     }
     const { set, ignored } = await this.accepted(t, row, keyNames);
     const values: TypedValue[] = set.map(({ column, value }) => ({ column: column.source, type: column.type, value }));
-    if (!temporary) values.unshift(...key);
+    if (!temporary && !deleted) values.unshift(...key);
     for (const [column, template] of Object.entries(current.insertDefaults)) {
       if (values.some((v) => v.column === column)) continue;
       const dbColumn = this.database.tables.find((d) => sameName(d.name, t.source.name))?.columns.find((c) => c.name === column);
       values.push({ column, type: dbColumn?.type ?? { kind: 'text' }, value: this.template(template) });
     }
 
+    const mark = deleted ? current.softDelete : undefined;
+    if (mark && !values.some((v) => v.column === mark.column)) {
+      if (mark.live === undefined) throw new Rejected('db_error', `A deleted row still has this key, and the value of ${mark.column} for rows that are not deleted is not known`);
+      values.push({ column: mark.column, type: mark.type, value: mark.live });
+    }
+
     const keyColumns = t.key!.map((k) => k.column.source);
     const rowKey = await this.s.change(async () => {
-      const inserted = await this.s.insert(t.source, values, keyColumns);
+      // A row marked as deleted still has the key: it becomes the new row.
+      if (deleted) await this.s.update(t.source, deleted.key, values);
+      const inserted = deleted ? deleted.key : await this.s.insert(t.source, values, keyColumns);
       if (!(await this.s.matches(t.source, inserted, t.filter))) throw new Rejected('outside_filter', 'The new row is not one of the device\'s rows (filter)');
       return inserted;
     });
@@ -269,7 +292,7 @@ class Applier {
       if (!sameWire(k.column.type, values[name]!, sent.value)) throw new Rejected('key_change', `${name} is part of the key: delete the row and insert it instead`);
     }
     const { set, ignored } = await this.accepted(t, values, keyNames);
-    const row = await this.s.readRow(t.source, key, set.map((v) => v.column.source));
+    const row = await this.find(t, key, set.map((v) => v.column.source));
     if (!row) throw new Rejected('row_deleted', 'The row was deleted on the server');
     if (!(await this.s.matches(t.source, row.key, t.filter))) throw new Rejected('outside_filter', 'The row is not one of the device\'s rows (filter)');
 
@@ -307,10 +330,15 @@ class Applier {
       const column = t.columns.get(name);
       return column && sendsToClient(column.direction) ? [{ name, column }] : [];
     });
-    const row = await this.s.readRow(t.source, key, compared.map((c) => c.column.source));
+    const row = await this.find(t, key, compared.map((c) => c.column.source));
     const at = { table: t.pushed.name, key };
     if (!row) return { status: 'applied', at };
     if (!(await this.s.matches(t.source, row.key, t.filter))) throw new Rejected('outside_filter', 'The row is not one of the device\'s rows (filter)');
+    const { softDelete } = t.current!;
+    const remove = () =>
+      this.s.change(() =>
+        softDelete ? this.s.update(t.source, row.key, [{ column: softDelete.column, type: softDelete.type, value: softDelete.value }]) : this.s.delete(t.source, row.key),
+      );
     const changed = compared.some(({ name, column }, i) => !sameWire(column.type, base[name]!, toWire(column.type, row.values[i])));
     if (changed) {
       const winner = decideConflict(t.current!.conflictPolicy ?? 'serverWins', time, row.changedAt);
@@ -319,13 +347,13 @@ class Applier {
           status: 'conflict',
           at,
           conflicts: [{ column: null, winner }],
-          ...(winner === 'manual' && { manual: [{ kind: 'delete' as const, column: null, base: null, server: null, device: null }] }),
+          ...(winner === 'manual' && { manual: [{ kind: 'delete' as const, column: softDelete ? { name: softDelete.column, type: softDelete.type } : null, base: null, server: null, device: softDelete?.value ?? null }] }),
         };
       }
-      await this.s.change(() => this.s.delete(t.source, row.key));
+      await remove();
       return { status: 'conflict', at, conflicts: [{ column: null, winner }] };
     }
-    await this.s.change(() => this.s.delete(t.source, row.key));
+    await remove();
     return { status: 'applied', at };
   }
 

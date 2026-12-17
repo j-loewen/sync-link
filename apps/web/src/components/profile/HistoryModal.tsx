@@ -8,6 +8,7 @@ import { errorMessage } from '../../api';
 import { dateTime, timeAgo } from '../../lib/format';
 import { useRestoreVersion, useVersion, useVersions } from '../../profiles';
 import { ConfirmModal } from '../ConfirmModal';
+import { fillClasses } from '../Fill';
 import { ChangeList } from './ChangeList';
 
 /** Published versions, what each changed, and restoring one as the draft. */
@@ -45,7 +46,7 @@ export function HistoryModal({
         </Text>
       ) : (
         <Grid gap="md">
-          <Grid.Col span={{ base: 12, sm: 4 }}>
+          <Grid.Col span={{ base: 12, sm: 4 }} className={`${fillClasses.scroll} ${fillClasses.dialogPart}`}>
             {versions.data.map((v) => (
               <NavLink
                 key={v.version}
@@ -57,7 +58,7 @@ export function HistoryModal({
               />
             ))}
           </Grid.Col>
-          <Grid.Col span={{ base: 12, sm: 8 }}>
+          <Grid.Col span={{ base: 12, sm: 8 }} className={`${fillClasses.scroll} ${fillClasses.dialogPart}`}>
             <Card withBorder>
               {version.isPending ? (
                 <Loader size="sm" />

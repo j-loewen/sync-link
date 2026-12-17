@@ -63,7 +63,7 @@ export async function buildAdminApp(config: AppConfig, db: Db, target: TargetDb,
     return { ok: true, app: APP_ID };
   });
   await app.register(authRoutes, { db, config });
-  await app.register(databaseRoutes, { target });
+  await app.register(databaseRoutes, { db, target });
   await app.register(userRoutes, { db, live });
   await app.register(userSourceRoutes, { userSource });
   await app.register(monitoringRoutes, { db, target, services });

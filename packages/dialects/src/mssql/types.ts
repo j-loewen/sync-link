@@ -41,7 +41,7 @@ export function mssqlDeclaration({ type, maxLength, precision, scale }: MssqlCol
 /**
  * Maps a SQL Server column type (as `mssqlDeclaration` writes it, e.g. "nvarchar(50)",
  * "decimal(10,2)", "datetime2(0)", "varchar(max)") to a logical type. Returns null for types
- * devices cannot hold (time, sql_variant, spatial types, hierarchyid, ...).
+ * devices cannot hold (sql_variant, spatial types, hierarchyid, ...).
  *
  * money is decimal(19,4), smallmoney decimal(10,4). rowversion (timestamp) is binary: the database
  * sets it on every write, so it is read-only (generated). xml is text.
@@ -80,6 +80,8 @@ export function mssqlLogicalType(declaration: string): LogicalType | null {
     case 'smalldatetime':
     case 'datetimeoffset':
       return { kind: 'datetime' };
+    case 'time':
+      return { kind: 'time' };
     case 'char':
     case 'varchar':
     case 'nchar':

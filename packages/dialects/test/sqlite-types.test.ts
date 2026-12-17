@@ -22,6 +22,7 @@ describe('sqliteLogicalType', () => {
     ['BOOLEAN', { kind: 'bool' }],
     ['DATE', { kind: 'date' }],
     ['DATETIME', { kind: 'datetime' }],
+    ['TIME', { kind: 'time' }],
     ['TIMESTAMP', { kind: 'datetime' }],
     ['UUID', { kind: 'guid' }],
     ['UNIQUEIDENTIFIER', { kind: 'guid' }],

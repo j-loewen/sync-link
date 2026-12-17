@@ -15,7 +15,7 @@ import { CordovaSqliteStore } from '@sync-link/client-cordova';
 import { fakeCordovaStore } from '@sync-link/client-cordova/testing';
 import { runCli } from '@sync-link/demo-cli';
 import type { DeviceDto, WireRow } from '@sync-link/protocol';
-import { CUSTOMERS, day, LINES, PRODUCTS, REGIONS, world, WORK_ORDERS, type World } from './sync-world';
+import { col, CUSTOMERS, day, LINES, PRODUCTS, REGIONS, SCHEMA, table, TEST_DB, world, WORK_ORDERS, type World } from './sync-world';
 
 const OVEN = '6f1c2a7e-3b0d-4c47-9a51-0d6f7b2e9c11';
 
@@ -172,6 +172,88 @@ describe.each(STORES)('client with the %s store', (_name, makeStore) => {
     await client.sync();
     expect(await w.other.get("SELECT count(*) AS n FROM customers WHERE name = 'Once'")).toEqual({ n: 1 });
     await expectInSync(w, client);
+  });
+
+  it('follows filters that depend on other tables, through interruptions', async () => {
+    const w = await world();
+    for (let i = 0; i < 6; i++) await w.other.run("INSERT INTO work_orders (id, customer_id, status) VALUES (?, 3, 'open')", `D00D0000-0000-4000-8000-00000000000${i}`);
+    const { client, net } = await device(w, { pageSize: 2 });
+    await client.sync();
+    await expectInSync(w, client);
+    const keyRequests = () => net.calls.filter((c) => c === '/sync/v1/keys').length;
+    const before = keyRequests();
+    expect((await client.sync()).changedTables).toEqual([]);
+    expect(keyRequests()).toBe(before);
+
+    // The orders stay as they are, their customers change region.
+    await w.other.exec('UPDATE customers SET region_id = 2 WHERE id = 1; UPDATE customers SET region_id = 1 WHERE id = 3;');
+    for (const [path, when, skip] of [['check', 'response', 0], ['keys', 'request', 0], ['keys', 'response', 0], ['snapshot', 'response', 0], ['snapshot', 'request', 1]] as const) {
+      net.fail(`/sync/v1/${path}`, when, skip);
+      await expect(client.sync(), path).rejects.toMatchObject({ code: 'offline' });
+    }
+    const report = await client.sync();
+    expect(report).toMatchObject({ loaded: [], changedTables: ['work_orders'] });
+    expect(await client.rows('work_orders')).toHaveLength(7);
+    await expectInSync(w, client);
+    const after = keyRequests();
+    await client.sync();
+    expect(keyRequests()).toBe(after);
+  });
+
+  it('keeps what the app changes while its rows are checked', async () => {
+    const w = await world();
+    const [goes, deleted] = ['D00D0000-0000-4000-8000-000000000001', 'D00D0000-0000-4000-8000-000000000002'].map((id) => (TEST_DB === 'mysql' || TEST_DB === 'oracle' ? id : id.toLowerCase())) as [string, string];
+    for (const [id, customer] of [[goes, 1], [deleted, 2]]) await w.other.run("INSERT INTO work_orders (id, customer_id, status) VALUES (?, ?, 'open')", id, customer);
+    const { client, net } = await device(w);
+    await client.sync();
+    const added = '11111111-2222-4333-8444-555555555555';
+    await w.other.run('UPDATE customers SET region_id = 2 WHERE id = 1');
+    net.before('/sync/v1/keys', async () => {
+      await client.update('work_orders', { id: goes }, { status: 'done' });
+      await client.delete('work_orders', { id: deleted });
+      await client.insert('work_orders', { id: added, customer_id: 2, status: 'new', updated_at: '2026-12-15T08:00:00' });
+    });
+    await client.sync();
+    expect((await client.rows('work_orders')).map((r) => [r.id, r.status]).sort()).toEqual([[added, 'new'], [goes, 'done']].sort());
+    expect(await client.pendingChanges()).toBe(3);
+
+    await client.sync();
+    expect(await client.pendingChanges()).toBe(0);
+    expect((await client.rows('work_orders')).map((r) => r.id)).toEqual([added]);
+    expect(await w.other.get('SELECT count(*) AS n FROM work_orders WHERE id = ?', deleted)).toEqual({ n: 0 });
+    await expectInSync(w, client);
+  });
+
+  // Oracle has no type for a time of day.
+  it.skipIf(TEST_DB === 'oracle')('synchronizes times of day, also as keys', async () => {
+    const hours = table('opening_hours', [col('opens'), col('closes'), col('note')]);
+    const w = await world({
+      tables: [hours],
+      tracked: ['opening_hours'],
+      extraSql: `CREATE TABLE opening_hours (opens TIME NOT NULL PRIMARY KEY, closes TIME, note VARCHAR(20));
+        INSERT INTO opening_hours (opens, closes, note) VALUES ('08:30:00', '12:00:00', 'morning'), ('13:00:00', NULL, 'afternoon');`,
+    });
+    const { client } = await device(w, { pageSize: 1 });
+    await client.sync();
+    expect(client.schema.tables[0]!.columns.map((c) => c.type.kind).slice(0, 2)).toEqual(['time', 'time']);
+    const rows = async () => (await client.rows('opening_hours')).map((r) => [r.opens, r.closes, r.note]);
+    expect(await rows()).toEqual([['08:30:00', '12:00:00', 'morning'], ['13:00:00', null, 'afternoon']]);
+
+    await w.other.run("UPDATE opening_hours SET closes = '12:30:00' WHERE note = 'morning'");
+    await expect(client.update('opening_hours', { opens: '13:00:00' }, { closes: '25:00' })).rejects.toMatchObject({ code: 'invalid_value' });
+    await client.update('opening_hours', { opens: '13:00:00' }, { closes: '17:45:00' });
+    await client.insert('opening_hours', { opens: '19:00:00', closes: '22:00:00', note: 'evening' });
+    expect((await client.sync()).outcomes).toEqual([]);
+    const expected = [['08:30:00', '12:30:00', 'morning'], ['13:00:00', '17:45:00', 'afternoon'], ['19:00:00', '22:00:00', 'evening']];
+    expect(await rows()).toEqual(expected);
+
+    // As another device gets them from the database.
+    const second = await device(w);
+    await second.client.sync();
+    expect((await second.client.rows('opening_hours')).map((r) => [r.opens, r.closes, r.note])).toEqual(expected);
+    await client.delete('opening_hours', { opens: '08:30:00' });
+    await client.sync();
+    expect(await w.other.get('SELECT count(*) AS n FROM opening_hours')).toEqual({ n: 2 });
   });
 
   it('settles conflicts by policy and holds the server row; refused changes come back', async () => {

@@ -32,6 +32,9 @@ export function sqliteLogicalType(declared: string): LogicalType | null {
     case 'TIMESTAMP WITH TIME ZONE':
     case 'TIMESTAMP WITHOUT TIME ZONE':
       return { kind: 'datetime' };
+    case 'TIME':
+    case 'TIME WITHOUT TIME ZONE':
+      return { kind: 'time' };
     case 'TINYINT':
     case 'SMALLINT':
     case 'MEDIUMINT':

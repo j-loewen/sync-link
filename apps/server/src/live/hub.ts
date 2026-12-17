@@ -17,6 +17,7 @@ import { hashToken } from '../lib/tokens';
 import { childLogger, type Logger } from '../logger';
 import { deviceByTokenHash, type AuthenticatedDevice } from '../services/devices';
 import { latestVersion } from '../services/profiles';
+import { rowState, syncContext } from '../services/sync';
 import type { TargetDb } from '../target/target-db';
 
 /**
@@ -26,12 +27,16 @@ import type { TargetDb } from '../target/target-db';
  *
  * While connections exist, a poller asks the target database what changed since the last look
  * (one cheap query per tracked table) and tells each device whose pulled tables were changed by
- * someone else. Admin changes (profiles, users, devices, tracking) come from the admin routes.
+ * someone else. Less often it compares the rows devices hold with filters that depend on other
+ * tables or the time, which no recorded change tells of. Admin changes (profiles, users, devices,
+ * tracking) come from the admin routes.
  */
 
 export interface LiveOptions {
   /** How often the database is asked for changes while devices are connected. */
   pollMs: number;
+  /** How often the rows of connected devices are compared with filters that depend on more than the row. */
+  checkMs: number;
   /** How long a connection without Authorization header may take to send `auth`. */
   authTimeoutMs?: number;
   /** WebSocket ping interval; a connection that did not answer the last ping is dropped. */
@@ -42,6 +47,8 @@ interface Connection {
   socket: WebSocket;
   /** Set once signed in. */
   device?: { id: string; userId: string; tokenHash: string };
+  /** Table → state of the rows the device holds, as its last sync found them (filters that depend on more than the row). */
+  rows: Map<string, string>;
   /** Answered the last ping (or sent something since). */
   alive: boolean;
   authTimer?: NodeJS.Timeout;
@@ -64,6 +71,7 @@ export class LiveHub {
   private readonly byDevice = new Map<string, Connection>();
   private heartbeat: NodeJS.Timeout | undefined;
   private pollTimer: NodeJS.Timeout | undefined;
+  private checkTimer: NodeJS.Timeout | undefined;
   /** What the database looked like at the last poll; undefined: not known (not started, or the last poll failed). */
   private baseline: Baseline | undefined;
   private starting: Promise<void> | undefined;
@@ -99,7 +107,7 @@ export class LiveHub {
       socket.close(1001, 'shutting_down');
       return;
     }
-    const conn: Connection = { socket, alive: true };
+    const conn: Connection = { socket, rows: new Map(), alive: true };
     this.connections.add(conn);
     this.ensureHeartbeat();
     socket.on('pong', () => {
@@ -260,6 +268,7 @@ export class LiveHub {
         if (generation !== this.generation) return;
         this.baseline = summary && { version: summary.version, installationId: summary.installationId };
         this.schedule(generation);
+        this.scheduleCheck(generation);
       })().finally(() => {
         this.starting = undefined;
       });
@@ -271,6 +280,8 @@ export class LiveHub {
     this.generation++;
     if (this.pollTimer) clearTimeout(this.pollTimer);
     this.pollTimer = undefined;
+    if (this.checkTimer) clearTimeout(this.checkTimer);
+    this.checkTimer = undefined;
     this.baseline = undefined;
   }
 
@@ -281,6 +292,50 @@ export class LiveHub {
       });
     }, this.options.pollMs);
     this.pollTimer.unref();
+  }
+
+  private scheduleCheck(generation: number) {
+    this.checkTimer = setTimeout(() => {
+      void this.checkRows().finally(() => {
+        if (generation === this.generation && !this.closed) this.scheduleCheck(generation);
+      });
+    }, this.options.checkMs);
+    this.checkTimer.unref();
+  }
+
+  /** A device's sync found which rows it holds of a table (or brought it there). */
+  noteRows(deviceId: string, table: string, state: string) {
+    this.byDevice.get(deviceId)?.rows.set(table, state);
+  }
+
+  /**
+   * Compares the rows connected devices hold with their filters, where these depend on other tables
+   * or the time: no recorded change tells of those. Never throws.
+   */
+  private async checkRows() {
+    /** By table hash (filter, values, ...): users with the same rows are asked for once. */
+    const states = new Map<string, string>();
+    for (const conn of [...this.byDevice.values()]) {
+      if (conn.rows.size === 0) continue;
+      try {
+        const { pulled } = await syncContext(this.db, this.target, deviceByTokenHash(this.db, conn.device!.tokenHash));
+        let hit = false;
+        for (const p of pulled) {
+          const held = conn.rows.get(p.table.name);
+          if (held === undefined || !p.verify) continue;
+          const state = states.get(p.hash) ?? (await rowState(this.target, p));
+          states.set(p.hash, state);
+          // Not when the device synchronized meanwhile. Told once: the sync notes the new state.
+          if (state === held || conn.rows.get(p.table.name) !== held) continue;
+          conn.rows.set(p.table.name, state);
+          hit = true;
+        }
+        if (hit) this.send(conn, { type: 'sync', reason: 'changes' });
+      } catch (err) {
+        // A device signed out or blocked is dropped elsewhere; a database that fails is asked again next time.
+        this.log.debug({ err }, 'cannot check the rows of a connected device');
+      }
+    }
   }
 
   /** What changed after `after`; undefined when the database cannot say (logged once). */

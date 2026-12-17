@@ -114,16 +114,20 @@ For each table of a profile:
   compares the device's time of the change (corrected to the server's clock) with the row's last
   recorded change on the server (recorded by the database's triggers with the database server's
   clock; sync-link measures how far that clock is off and corrects it too).
+- **Deleted rows**: whether devices get rows marked as deleted, and whether a row a device deletes is
+  removed or only marked, see [Soft delete](#soft-delete).
 - **Row filter**: an SQL condition without `WHERE`, for example `region_id = {{user.region_id}}`.
   Variables are filled in per user and device and are always passed as parameters, never pasted into
   the SQL, so write them without quotes (`name = {{user.username}}`, not `'{{user.username}}'`).
   `{{device.id}}` is the id the app gave its installation when it signed in. A user variable that is
   not set is NULL: a filter comparing with it matches no rows. Subqueries work, for example
   `customer_id IN (SELECT id FROM customers WHERE region_id = {{user.region_id}})`. Empty means all rows.
-  Devices notice a row entering or leaving the filter when **that row** changes. A row that starts or
-  stops matching only because a row of *another* table changed (the customer above moved to another
-  region) is noticed when the row itself changes next, or when the table is loaded again (a change of
-  the user's variables, of the filter, or a repair).
+  A row can also start or stop matching without changing itself: the customer above moves to another
+  region, or the filter compares with the current date. Devices correct such rows with their next sync;
+  connected devices are told within `LIVE_CHECK_SECONDS` (5 minutes unless set,
+  [configuration.md](configuration.md)). This costs a query for the keys of the table's rows with every
+  sync, so keep such filters fast (indexes on the columns they compare). Apps with an older client
+  library notice these rows only when the row itself changes or the table is loaded again.
 - **Values for rows inserted on a device**: for columns a device cannot set, a variable such as
   `{{user.id}}` or a fixed value.
 
@@ -131,11 +135,39 @@ The editor checks the profile against the server database while you edit it, the
 included (the database itself checks their SQL). **Errors** must be fixed before the profile can be
 published: a table without a primary key, a missing column, an unknown variable, a filter the database
 does not accept, a required column that a device cannot fill, ... **Warnings** point at things that
-work but may not be meant, such as a key the database assigns or a reference to a table that is not
-in the profile. Names on the device must not start with `_sl_`: the client libraries use them.
+work but may not be meant, such as a reference to a table that is not in the profile.
+Names on the device must not start with `_sl_`: the client libraries use them.
 
 **Preview rows** (on each table) shows the rows a chosen user, and device if the filter uses
 `{{device.id}}`, would get of the table as it is edited, with the values the variables got.
+
+### Soft delete
+
+Many applications never remove a row: they mark it as deleted, in a column like `delflag`. Set this
+under **Database → Deleted rows**: turn **Soft delete** on and enter the **column** and the **value** that
+means deleted (`delflag`, `1`). It then applies to every table of a sync profile that has the column,
+whatever its direction (upper and lower case do not matter, and the column need not be synchronized):
+
+- rows that have the value count as deleted: devices do not get them, whether a device or another
+  application marked them. The row filter needs no condition for it. When the mark is taken back,
+  devices get the row again;
+- a row a device deletes gets the value instead of being removed;
+- changes a device sends for a marked row are refused, as for a deleted row. A device that inserts a
+  row with the key of a marked one brings it back.
+
+Rows that belong to a marked row stay as they are: there is no `ON DELETE CASCADE` for a mark. The same
+goes for filters that look into another table: `customer_id IN (SELECT id FROM customers)` also finds
+marked customers.
+
+**Settings → Deleted rows** of a table in the profile's editor changes it for that table: *As the database*
+(the default), *Mark as deleted* with a column or value of its own, or *Remove*. For tables devices
+only read these are called *Leave out deleted rows* and *Send all rows*. The column can hold
+yes/no, a number or text; it cannot be part of the primary key or computed by the database. Dates
+(`deleted_at`) are not supported.
+
+Like everything in a profile, a changed setting takes effect when the profile is **published** again;
+until then it shows **Unpublished changes**, and **Database** lists it. Devices load the tables concerned
+again. An exported profile contains the settings of its tables, not the one of the database.
 
 ### Publishing
 
@@ -154,13 +186,36 @@ draft differs from it. **⋯ → Version history** lists the versions with what 
 **Restore as draft** makes an old version the draft again, to publish it as a new version.
 Versions are never changed or deleted, except with their profile.
 
+### Exporting and importing
+
+Profiles can be saved to a file, to move them to another sync-link server (from a test to a production
+system, for example) or to keep a copy. **Export all** on **Sync profiles** takes every profile,
+**⋯ → Export** on a profile's page only that one. The JSON file holds the **saved drafts** (tables,
+columns, filters, name and description) and the definitions of the user variables they use. Users, the
+variables' values and published versions are not in it.
+
+**Import** reads such a file and shows its profiles before it changes anything. For each one choose:
+
+- **Create**: a new profile. If its name is taken, it gets another one (*Field service (2)*).
+- **Replace the existing draft** (when a profile with this name exists): its saved draft and description
+  are overwritten. Its users and published versions stay.
+- **Do not import**.
+
+User variables that the imported profiles need and that are not defined yet are defined too; existing
+ones stay as they are, also when their type differs. Set the variables' values for your users yourself.
+
+Imported profiles are drafts: devices get nothing new until you **Publish**. Open the profile first: the
+editor checks it against this server's database. Tables are found by schema and name, so a profile
+made for `dbo.customers` on SQL Server does not find `customers` in SQLite.
+
 ## Change tracking
 
 Devices only get changes that sync-link noticed. **Change tracking** lists every table of the
 database with its state and the profiles that use it; tables of profiles must be **tracked**
 (the profile editor warns about those that are not, and can track a table from its **Settings**
 tab). **Track** installs triggers and a tracking table for it (see [databases.md](databases.md));
-**Track n tables of profiles** does it for all tables of profiles that need it.
+**Track n tables of profiles** does it for all tables of profiles that need it, and
+**⋯ → Track n tables** on a profile's page for the tables of that profile.
 
 - **Triggers missing** or **Key changed**: something changed the table (for example a migration of
   another application). Changes are not all noticed: **Repair** it. Devices then load the table again.
@@ -189,7 +244,7 @@ counts the open ones). Each shows the row, the column, its value before, the ser
 the device's. The row keeps the server's value meanwhile, and devices hold that value too.
 
 - **Keep server value** / **Keep row**: nothing changes.
-- **Use device value** / **Delete row**: the device's value is written now (or the row deleted).
+- **Use device value** / **Delete row**: the device's value is written now (or the row deleted, or marked as deleted with [soft delete](#soft-delete)).
   Every device gets the change, the one that made it too.
 
 Conflicts settled by the other policies are not listed: the device's sync result tells the app.

@@ -3,6 +3,7 @@ import type { LogicalType, WireValue } from '@sync-link/protocol';
 /**
  * Values on the wire, by logical type (docs/protocol.md, "Values"):
  * - string, text, date, datetime: string (datetime "YYYY-MM-DDTHH:MM:SS[.fff][Z|±hh:mm]", as stored)
+ * - time: "HH:MM:SS[.fff]", without zeros at the end of the fraction
  * - int32, float: number; int64: number while it is a safe integer, else a decimal string
  * - decimal: string (exact)
  * - bool: true/false; guid: lower-case string; binary: base64
@@ -31,6 +32,9 @@ export function toWire(type: LogicalType, value: unknown): WireValue {
     case 'datetime':
       // "2026-12-15 10:00:00" (SQLite's CURRENT_TIMESTAMP) → ISO 8601 with T.
       return String(value).replace(/^(\d{4}-\d\d-\d\d) (\d\d:)/, '$1T$2');
+    case 'time':
+      // SQL Server's time(7) always writes seven digits: "08:30:00.0000000".
+      return String(value).replace(/^(-?\d+:\d\d:\d\d)(?:\.0+|(\.\d*[1-9])0+)$/, '$1$2');
     default:
       return typeof value === 'boolean' ? value : String(value);
   }

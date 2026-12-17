@@ -23,7 +23,7 @@ own database's types:
 | `decimal(p,s)` | Exact number with *p* digits, *s* of them after the decimal point |
 | `float` | Floating-point number |
 | `bool` | true / false |
-| `date`, `datetime` | Calendar date; date and time |
+| `date`, `datetime`, `time` | Calendar date; date and time; time of day |
 | `guid` | UUID |
 | `binary` | Bytes |
 
@@ -66,6 +66,7 @@ them, then falls back to SQLite's own rules:
 | `BOOLEAN`, `BOOL`, `BIT` | `bool` |
 | `DATE` | `date` |
 | `DATETIME`, `TIMESTAMP` | `datetime` |
+| `TIME` | `time` |
 | `UUID`, `GUID`, `UNIQUEIDENTIFIER` | `guid` |
 | `BLOB`, `BINARY`, `VARBINARY`, `JSONB` | `binary` |
 | no type at all | unsupported |
@@ -172,10 +173,11 @@ the user who installed them (`SECURITY DEFINER`).
 | `text`, `varchar` without a length, `citext`, `json`, `jsonb`, `xml`, enums | `text` |
 | `date` | `date` |
 | `timestamp`, `timestamptz` | `datetime` |
+| `time` | `time` |
 | `uuid` | `guid` |
 | `bytea` | `binary` |
 | domains | the sync type of their base type |
-| arrays, ranges, `interval`, `time`, geometric and network types, ... | unsupported |
+| arrays, ranges, `interval`, `timetz`, geometric and network types, ... | unsupported |
 
 Identity columns and `serial` columns are assigned by the database (auto in the schema browser).
 Decimals are sent as PostgreSQL writes them, with the column's scale (`24.90`). `timestamptz`
@@ -281,9 +283,10 @@ tracking first.
 | `text` types, `json`, `enum`, `set` | `text` |
 | `date` | `date` |
 | `datetime`, `timestamp` | `datetime` |
+| `time` | `time` (durations beyond a day arrive as text; devices cannot send them) |
 | `uuid` (MariaDB) | `guid` |
 | `binary`, `varbinary`, `blob` types | `binary` |
-| `time`, `bit(n)`, spatial types, ... | unsupported |
+| `bit(n)`, spatial types, ... | unsupported |
 
 `AUTO_INCREMENT` columns are assigned by the database (auto in the schema browser). MySQL has no
 guid type: a UUID in `char(36)` is `string(36)`, sent as stored. `timestamp` values are sent in UTC
@@ -402,9 +405,10 @@ The other applications' users need no rights on sync-link's schema:
 | `varchar(max)`, `nvarchar(max)`, `text`, `ntext`, `xml` | `text` |
 | `date` | `date` |
 | `datetime`, `datetime2`, `smalldatetime`, `datetimeoffset` | `datetime` |
+| `time` | `time` |
 | `uniqueidentifier` | `guid` |
 | `binary`, `varbinary`, `image`, `rowversion` | `binary` |
-| `time`, `sql_variant`, `hierarchyid`, spatial types, ... | unsupported |
+| `sql_variant`, `hierarchyid`, spatial types, ... | unsupported |
 
 `IDENTITY` columns, and columns with a default such as `NEWID()` or `NEWSEQUENTIALID()`, are assigned
 by the database. Computed columns are read-only. Decimals are read exactly, as text (`24.90`), and

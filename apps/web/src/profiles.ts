@@ -1,9 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   CreateProfileInput,
+  ImportProfilesInput,
   PreviewResult,
   PreviewTableInput,
   ProfileDto,
+  ProfileExport,
+  ProfileImportResult,
   ProfileSummaryDto,
   ProfileTable,
   ProfileValidation,
@@ -13,6 +16,8 @@ import type {
   SaveProfileInput,
 } from '@sync-link/protocol';
 import { api } from './api';
+import { softDeleteKey, useSoftDelete } from './database';
+import { downloadJson } from './lib/download';
 
 const keys = {
   list: ['profiles'] as const,
@@ -66,6 +71,30 @@ export function useSetProfileUsers(id: string) {
   });
 }
 
+/** Downloads the saved drafts of one profile, or of all, as a file to import elsewhere. */
+export const useExportProfiles = () =>
+  useMutation({
+    mutationFn: async (profile?: { id: string; name: string }) => {
+      const file = await api<ProfileExport>(profile ? `/profiles/${profile.id}/export` : '/profiles/export');
+      downloadJson(profile ? `sync-profile ${profile.name}` : 'sync-profiles', file);
+    },
+  });
+
+/** Imports a file's profiles; with `dryRun` only says what is in it. */
+export function useImportProfiles() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: ImportProfilesInput) => api<ProfileImportResult>('/profiles/import', 'POST', input),
+    onSuccess: (_, input) => {
+      if (input.dryRun) return;
+      // The editor starts from the cached profile: it must not see a replaced draft's old tables.
+      qc.removeQueries({ queryKey: keys.list, predicate: (q) => q.queryKey.length > 1 });
+      void qc.invalidateQueries({ queryKey: keys.list });
+      void qc.invalidateQueries({ queryKey: ['variables'] });
+    },
+  });
+}
+
 /** Issues of the tables as edited (also unsaved); pass debounced tables. */
 export function useProfileValidation(tables: ProfileTable[]) {
   return useQuery({
@@ -94,8 +123,15 @@ export function usePublishProfile(id: string) {
       void qc.invalidateQueries({ queryKey: keys.one(id), exact: true });
       void qc.invalidateQueries({ queryKey: keys.versions(id) });
       void qc.invalidateQueries({ queryKey: keys.list, exact: true });
+      void qc.invalidateQueries({ queryKey: softDeleteKey });
     },
   });
+}
+
+/** Whether a profile's published version treats deleted rows differently from what the settings say now. */
+export function useOutdatedProfile(): (id: string) => boolean {
+  const { data } = useSoftDelete();
+  return (id) => data?.outdated.some((p) => p.id === id) ?? false;
 }
 
 export const useVersions = (id: string, enabled = true) =>

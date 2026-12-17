@@ -3,10 +3,11 @@ import type { LogicalType } from '@sync-link/protocol';
 /**
  * Maps a MySQL/MariaDB column type (information_schema COLUMN_TYPE, e.g. "int(11) unsigned",
  * "decimal(10,2)", "tinyint(1)") to a logical type. Returns null for types devices cannot hold
- * (time, spatial types, bit fields, ...).
+ * (spatial types, bit fields, ...).
  *
  * tinyint(1) is how MySQL writes BOOLEAN, so it is bool. Unsigned integers that do not fit the
  * signed type of the same size move up (int unsigned is int64; bigint unsigned is decimal(20,0)).
+ * TIME can also hold durations beyond a day: devices get those as text.
  * MariaDB's JSON is longtext with a check, so it is text like MySQL's json.
  */
 export function mysqlLogicalType(columnType: string): LogicalType | null {
@@ -48,6 +49,8 @@ export function mysqlLogicalType(columnType: string): LogicalType | null {
     case 'datetime':
     case 'timestamp':
       return { kind: 'datetime' };
+    case 'time':
+      return { kind: 'time' };
     case 'char':
     case 'varchar':
       return n1 !== undefined ? { kind: 'string', maxLength: n1 } : { kind: 'text' };

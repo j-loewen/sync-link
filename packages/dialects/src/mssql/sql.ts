@@ -52,7 +52,12 @@ export class Params {
     checkEnclosed(f.sql.join('0'), 'filter_invalid', 'filter');
     let text = f.sql[0] ?? '';
     for (let i = 1; i < f.sql.length; i++) text += this.add(f.params[i - 1] ?? null) + f.sql[i];
-    return `(\n${text}\n)`;
+    return this.without(`(\n${text}\n)`, f.without);
+  }
+  private without(condition: string, w: SqlFilter['without']): string {
+    if (!w) return condition;
+    const column = quote(w.column);
+    return `(${condition} AND (${column} IS NULL OR ${column} <> ${this.add(w.value)}))`;
   }
 }
 
@@ -227,7 +232,7 @@ export function explain(err: unknown, target: string, user: string): DialectErro
   return new DialectError('db_unavailable', `SQL Server at ${target}: ${message}`, { cause: err });
 }
 
-/** How a value of a column is read: exact decimals and datetimes as text (the driver would round them, or make them Dates). */
+/** How a value of a column is read: exact decimals, dates and times as text (the driver would round them, or make them Dates). */
 export function readExpr(expr: string, type: MssqlColumnType | undefined): string {
   switch (type?.type.toLowerCase()) {
     case 'decimal':
@@ -244,6 +249,8 @@ export function readExpr(expr: string, type: MssqlColumnType | undefined): strin
       return `CONVERT(varchar(40), SWITCHOFFSET(${expr}, '+00:00'), 127)`;
     case 'date':
       return `CONVERT(char(10), ${expr}, 23)`;
+    case 'time':
+      return `CONVERT(varchar(16), ${expr}, 121)`;
     default:
       return expr;
   }

@@ -20,7 +20,7 @@ import {
   type WriteSession,
 } from '../types';
 import * as tracking from './tracking';
-import { runSession } from './write';
+import { condition, filterValues, runSession } from './write';
 import { sqliteLogicalType } from './types';
 
 interface TableListRow {
@@ -368,12 +368,10 @@ class Mutex {
 
 const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
 const tableName = (t: TableRef) => (t.schema ? `${quote(t.schema)}.${quote(t.name)}` : quote(t.name));
-/** The filter in parentheses; on lines of its own, so a trailing -- comment cannot swallow the parenthesis. */
-const condition = (f: SqlFilter) => `(\n${f.sql.join('?')}\n)`;
 /** SQLite has no booleans; the driver wants Buffers for bytes. */
 const bind = (values: SqlValue[]) =>
   values.map((v) => (typeof v === 'boolean' ? (v ? 1 : 0) : v instanceof Uint8Array && !Buffer.isBuffer(v) ? Buffer.from(v.buffer, v.byteOffset, v.byteLength) : v));
-const params = (f: SqlFilter) => bind(f.params);
+const params = (f: SqlFilter) => bind(filterValues(f));
 
 /** Filters only read: a statement that would write is refused before it runs. */
 function readOnly(stmt: Database.Statement): Database.Statement {

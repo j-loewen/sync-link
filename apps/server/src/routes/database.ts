@@ -1,10 +1,13 @@
 import type { FastifyInstance } from 'fastify';
-import type { DatabaseStatus, DbSchema } from '@sync-link/protocol';
+import { softDeleteSettingSchema, type DatabaseStatus, type DbSchema, type SoftDeleteDto } from '@sync-link/protocol';
+import type { Db } from '../db';
+import { parse } from '../lib/errors';
 import { requireAdmin } from '../plugins/auth';
+import { getSoftDelete, saveSoftDelete } from '../services/soft-delete';
 import type { TargetDb } from '../target/target-db';
 
-/** The target database: connection status and its structure (schema browser). */
-export async function databaseRoutes(app: FastifyInstance, { target }: { target: TargetDb }) {
+/** The target database: connection status, its structure (schema browser), how it marks deleted rows. */
+export async function databaseRoutes(app: FastifyInstance, { db, target }: { db: Db; target: TargetDb }) {
   app.get('/api/database', async (req): Promise<DatabaseStatus> => {
     requireAdmin(req);
     return target.status();
@@ -20,5 +23,16 @@ export async function databaseRoutes(app: FastifyInstance, { target }: { target:
   app.get('/api/database/schema', async (req): Promise<DbSchema> => {
     requireAdmin(req);
     return target.schema({ fresh: true });
+  });
+
+  app.get('/api/database/soft-delete', async (req): Promise<SoftDeleteDto> => {
+    requireAdmin(req);
+    return getSoftDelete(db, target);
+  });
+
+  /** Devices notice nothing before their profile is published again. */
+  app.put('/api/database/soft-delete', async (req): Promise<SoftDeleteDto> => {
+    requireAdmin(req);
+    return saveSoftDelete(db, target, parse(softDeleteSettingSchema, req.body));
   });
 }
