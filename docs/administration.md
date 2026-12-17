@@ -222,6 +222,8 @@ are not tracked, the user source fails, conflicts wait for a decision, devices h
 the last 24 hours. Below it are the numbers of the last 24 hours (devices online and synchronized,
 syncs, pushes, pulled changes, failed requests including failed sign-ins) and the conflicts waiting
 for a decision.
+Until the first device has signed in, **Getting started** shows the steps to the first sync (database,
+sync users, a published profile, a device), checks those that are done and links to their pages.
 
 Further down:
 

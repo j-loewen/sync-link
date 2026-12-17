@@ -41,10 +41,18 @@
     "otherSessionsHint": "All other browsers signed in with this account are signed out."
   },
   "dashboard": {
-    "nextSteps": "Coming next",
-    "stepDatabase": "Connect the database to synchronize (Database page)",
-    "stepUsers": "Add sync users and their variables (Users page)",
-    "stepProfiles": "Design what each user's devices receive (Sync profiles page)",
+    "gettingStarted": "Getting started",
+    "gettingStartedIntro": "{{done}} of {{count}} steps to the first sync done.",
+    "step": {
+      "database": "Connect the database",
+      "databaseHint": "Set DB_TYPE and its connection settings in .env; the Database page shows whether it works.",
+      "users": "Add sync users",
+      "usersHint": "The people who sign in on devices, with their variables (for example their region).",
+      "profiles": "Publish a sync profile for them",
+      "profilesHint": "Choose the tables, columns and rows their devices get, give the profile to users and publish it.",
+      "devices": "Sign in from a device",
+      "devicesHint": "With a sync user, in an app using a sync-link client library; the device then shows up here."
+    },
     "allGood": "Nothing needs your attention.",
     "open": "Open",
     "devicesOnline": "Devices online",
@@ -58,7 +66,6 @@
     "errors": "Errors in 24 h",
     "failedSignIns_one": "including {{count}} failed sign-in",
     "failedSignIns_other": "including {{count}} failed sign-ins",
-    "stepDevices": "Sign in from a device with a sync user",
     "users_one": "{{count}} sync user ({{disabled}} disabled)",
     "users_other": "{{count}} sync users ({{disabled}} disabled)",
     "lastPrune_one": "recorded deletes pruned {{time}}: {{count}} removed",

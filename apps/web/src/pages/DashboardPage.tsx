@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import { Alert, Anchor, Badge, Box, Card, Grid, Group, List, Loader, Progress, SimpleGrid, Stack, Table, Text, Title, Tooltip } from '@mantine/core';
-import { IconAlertTriangle, IconCircleCheck } from '@tabler/icons-react';
+import { Alert, Anchor, Badge, Box, Card, Grid, Group, Loader, Progress, SimpleGrid, Stack, Table, Text, ThemeIcon, Title, Tooltip } from '@mantine/core';
+import { IconAlertTriangle, IconCheck, IconCircleCheck } from '@tabler/icons-react';
 import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -68,19 +68,7 @@ export function DashboardPage() {
         />
       </SimpleGrid>
 
-      {d.devices.total === 0 && (
-        <Card withBorder>
-          <Stack gap="sm">
-            <Title order={4}>{t('dashboard.nextSteps')}</Title>
-            <List size="sm" spacing={4}>
-              <List.Item>{t('dashboard.stepDatabase')}</List.Item>
-              <List.Item>{t('dashboard.stepUsers')}</List.Item>
-              <List.Item>{t('dashboard.stepProfiles')}</List.Item>
-              <List.Item>{t('dashboard.stepDevices')}</List.Item>
-            </List>
-          </Stack>
-        </Card>
-      )}
+      {d.devices.total === 0 && <GettingStarted d={d} />}
 
       <Grid gap="md">
         <Grid.Col span={{ base: 12, lg: 8 }}>
@@ -99,6 +87,56 @@ export function DashboardPage() {
 
       <Footer d={d} />
     </Stack>
+  );
+}
+
+/** Until the first device signs in: the steps to the first sync, those done checked, the next one highlighted. */
+function GettingStarted({ d }: { d: DashboardDto }) {
+  const { t } = useTranslation();
+  const steps = [
+    { key: 'database', label: t('dashboard.step.database'), hint: t('dashboard.step.databaseHint'), done: d.database.state === 'connected', link: (p: Record<string, unknown>) => <Link {...p} to="/database" /> },
+    { key: 'users', label: t('dashboard.step.users'), hint: t('dashboard.step.usersHint'), done: d.users.total > 0, link: (p: Record<string, unknown>) => <Link {...p} to="/users" /> },
+    // Profiles lists those that have users: one of them must be published.
+    { key: 'profiles', label: t('dashboard.step.profiles'), hint: t('dashboard.step.profilesHint'), done: d.profiles.some((p) => p.version !== null), link: (p: Record<string, unknown>) => <Link {...p} to="/profiles" /> },
+    { key: 'devices', label: t('dashboard.step.devices'), hint: t('dashboard.step.devicesHint'), done: d.devices.total > 0, link: (p: Record<string, unknown>) => <Link {...p} to="/devices" /> },
+  ] as const;
+  const next = steps.findIndex((s) => !s.done);
+  return (
+    <Card withBorder>
+      <Stack gap="md">
+        <div>
+          <Title order={4}>{t('dashboard.gettingStarted')}</Title>
+          <Text size="sm" c="dimmed">
+            {t('dashboard.gettingStartedIntro', { done: steps.filter((s) => s.done).length, count: steps.length })}
+          </Text>
+        </div>
+        <Stack gap="sm">
+          {steps.map((step, i) => (
+            <Group key={step.key} gap="sm" wrap="nowrap" align="flex-start">
+              <ThemeIcon radius="xl" size={26} color={step.done || i === next ? 'teal' : 'gray'} variant={step.done ? 'filled' : i === next ? 'light' : 'default'}>
+                {step.done ? (
+                  <IconCheck size={16} />
+                ) : (
+                  <Text size="xs" fw={700}>
+                    {i + 1}
+                  </Text>
+                )}
+              </ThemeIcon>
+              <div>
+                <Anchor size="sm" fw={i === next ? 700 : 500} c={step.done ? 'dimmed' : undefined} td={step.done ? 'line-through' : undefined} renderRoot={step.link}>
+                  {step.label}
+                </Anchor>
+                {!step.done && (
+                  <Text size="xs" c="dimmed">
+                    {step.hint}
+                  </Text>
+                )}
+              </div>
+            </Group>
+          ))}
+        </Stack>
+      </Stack>
+    </Card>
   );
 }
 
