@@ -9,6 +9,7 @@ import {
   Select,
   Stack,
   Table,
+  Tabs,
   Text,
   TextInput,
   Textarea,
@@ -27,23 +28,32 @@ import {
   type DbColumn,
   type DbTable,
   type ProfileColumn,
+  type ProfileIssue,
   type ProfileTable,
   type VariableDefinition,
 } from '@sync-link/protocol';
 import { clientName, directionHint, directionText, modeText, policyText } from '../../lib/profile-text';
 import { PreviewModal } from './PreviewModal';
 
+/** The tabs of the editor: the table's settings (direction, policy, filter) or its columns. */
+export type TableTab = 'settings' | 'columns';
+
 interface Props {
   table: ProfileTable;
   /** Undefined when the database cannot be read or the table is gone. */
   dbTable: DbTable | undefined;
   variables: VariableDefinition[];
+  /** Issues of this table; the tabs show how many concern them. */
+  issues: ProfileIssue[];
+  /** Kept by the page, so switching tables stays on the same tab. */
+  tab: TableTab;
+  onTab: (tab: TableTab) => void;
   onChange: (table: ProfileTable) => void;
   onRemove: () => void;
 }
 
-/** Settings, columns, filter and insert defaults of one table of a profile. */
-export function TableEditor({ table, dbTable, variables, onChange, onRemove }: Props) {
+/** Settings, columns, filter and insert defaults of one table of a profile, in two tabs. */
+export function TableEditor({ table, dbTable, variables, issues, tab, onTab, onChange, onRemove }: Props) {
   const { t } = useTranslation();
   const set = (patch: Partial<ProfileTable>) => onChange({ ...table, ...patch });
   const [previewing, setPreviewing] = useState(false);
@@ -70,38 +80,78 @@ export function TableEditor({ table, dbTable, variables, onChange, onRemove }: P
         </Group>
         {previewing && <PreviewModal table={table} opened onClose={() => setPreviewing(false)} />}
 
-        <Group align="flex-end" wrap="wrap">
-          <TextInput label={t('profiles.clientTableName')} description={t('profiles.clientNameHint')} value={table.clientName} onChange={(e) => set({ clientName: e.currentTarget.value })} w={240} />
-          <Stack gap={4}>
-            <Text size="sm" fw={500}>
-              {t('profiles.direction')}
-            </Text>
-            <SegmentedControl
-              value={table.direction}
-              onChange={(v) => setDirection(v as ProfileTable['direction'])}
-              data={SYNC_DIRECTIONS.map((d) => ({ value: d, label: directionText(t, d) }))}
-            />
-          </Stack>
-          {acceptsFromClient(table.direction) && (
-            <Select
-              label={t('profiles.conflictPolicy')}
-              data={CONFLICT_POLICIES.map((p) => ({ value: p, label: policyText(t, p) }))}
-              value={table.conflictPolicy}
-              onChange={(v) => v && set({ conflictPolicy: v as ConflictPolicy })}
-              allowDeselect={false}
-              w={220}
-            />
-          )}
-        </Group>
-        <Text size="xs" c="dimmed">
-          {directionHint(t, table.direction)}
-        </Text>
+        <Tabs value={tab} onChange={(v) => v && onTab(v as TableTab)}>
+          <Tabs.List>
+            <Tabs.Tab value="settings" rightSection={<IssueCount issues={issues.filter((i) => !i.column)} />}>
+              {t('profiles.tabSettings')}
+            </Tabs.Tab>
+            <Tabs.Tab
+              value="columns"
+              rightSection={
+                <Group gap={4} wrap="nowrap">
+                  <Badge size="xs" variant="light" color="gray">
+                    {table.columns.length}
+                  </Badge>
+                  <IssueCount issues={issues.filter((i) => i.column)} />
+                </Group>
+              }
+            >
+              {t('profiles.columns')}
+            </Tabs.Tab>
+          </Tabs.List>
 
-        <FilterInput value={table.filter} onChange={(filter) => set({ filter })} variables={variables} />
-        <ColumnsTable table={table} dbTable={dbTable} onChange={onChange} />
-        {acceptsFromClient(table.direction) && <InsertDefaults table={table} dbTable={dbTable} onChange={onChange} />}
+          <Tabs.Panel value="settings" pt="md">
+            <Stack>
+              <Group align="flex-end" wrap="wrap">
+                <TextInput label={t('profiles.clientTableName')} description={t('profiles.clientNameHint')} value={table.clientName} onChange={(e) => set({ clientName: e.currentTarget.value })} w={240} />
+                <Stack gap={4}>
+                  <Text size="sm" fw={500}>
+                    {t('profiles.direction')}
+                  </Text>
+                  <SegmentedControl
+                    value={table.direction}
+                    onChange={(v) => setDirection(v as ProfileTable['direction'])}
+                    data={SYNC_DIRECTIONS.map((d) => ({ value: d, label: directionText(t, d) }))}
+                  />
+                </Stack>
+                {acceptsFromClient(table.direction) && (
+                  <Select
+                    label={t('profiles.conflictPolicy')}
+                    data={CONFLICT_POLICIES.map((p) => ({ value: p, label: policyText(t, p) }))}
+                    value={table.conflictPolicy}
+                    onChange={(v) => v && set({ conflictPolicy: v as ConflictPolicy })}
+                    allowDeselect={false}
+                    w={220}
+                  />
+                )}
+              </Group>
+              <Text size="xs" c="dimmed">
+                {directionHint(t, table.direction)}
+              </Text>
+
+              <FilterInput value={table.filter} onChange={(filter) => set({ filter })} variables={variables} />
+            </Stack>
+          </Tabs.Panel>
+
+          <Tabs.Panel value="columns" pt="md">
+            <Stack>
+              <ColumnsTable table={table} dbTable={dbTable} onChange={onChange} />
+              {acceptsFromClient(table.direction) && <InsertDefaults table={table} dbTable={dbTable} onChange={onChange} />}
+            </Stack>
+          </Tabs.Panel>
+        </Tabs>
       </Stack>
     </Card>
+  );
+}
+
+/** How many issues concern a tab: red with an error among them, orange with warnings only. */
+function IssueCount({ issues }: { issues: ProfileIssue[] }) {
+  if (issues.length === 0) return null;
+  return (
+    <Badge size="xs" circle color={issues.some((i) => i.severity === 'error') ? 'red' : 'orange'}>
+      {issues.length}
+    </Badge>
   );
 }
 
@@ -172,111 +222,106 @@ function ColumnsTable({ table, dbTable, onChange }: { table: ProfileTable; dbTab
   const update = (name: string, patch: Partial<ProfileColumn>) => onChange({ ...table, columns: table.columns.map((c) => (c.name === name ? { ...c, ...patch } : c)) });
 
   return (
-    <Stack gap={4}>
-      <Text size="sm" fw={500}>
-        {t('profiles.columns')}
-      </Text>
-      <Table.ScrollContainer minWidth={760}>
-        <Table verticalSpacing={4} striped>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th w={36} />
-              <Table.Th>{t('profiles.column')}</Table.Th>
-              <Table.Th>{t('profiles.type')}</Table.Th>
-              <Table.Th>{t('profiles.clientColumnName')}</Table.Th>
-              <Table.Th>{t('profiles.mode')}</Table.Th>
-              <Table.Th>{t('profiles.columnPolicy')}</Table.Th>
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {rows.map(({ name, db }) => {
-              const col = selected.get(name);
-              const isPk = pk.has(name);
-              const writable = col !== undefined && acceptsFromClient(effectiveDirection(table, col));
-              return (
-                <Table.Tr key={name} style={{ opacity: col ? 1 : 0.6 }}>
-                  <Table.Td>
-                    <Tooltip label={t('profiles.keyAlwaysSynced')} disabled={!isPk}>
-                      <Checkbox
-                        aria-label={name}
-                        checked={col !== undefined}
-                        // The key must be synchronized; it can still be unticked if it is (wrongly) missing.
-                        disabled={isPk && col !== undefined}
-                        onChange={(e) => toggle(name, e.currentTarget.checked)}
-                      />
-                    </Tooltip>
-                  </Table.Td>
-                  <Table.Td>
-                    <Group gap={4} wrap="nowrap">
-                      <Text size="sm" fw={isPk ? 600 : undefined}>
-                        {name}
-                      </Text>
-                      {isPk && <IconKey size={14} color="var(--mantine-color-yellow-6)" />}
-                      {db?.autoIncrement && (
-                        <Badge size="xs" variant="light" color="gray">
-                          {t('database.autoIncrement')}
-                        </Badge>
-                      )}
-                      {db?.generated && (
-                        <Badge size="xs" variant="light" color="gray">
-                          {t('database.generated')}
-                        </Badge>
-                      )}
-                      {!db && (
-                        <Badge size="xs" variant="light" color="red">
-                          {t('profiles.columnGone')}
-                        </Badge>
-                      )}
-                    </Group>
-                  </Table.Td>
-                  <Table.Td>
-                    {db &&
-                      (db.type ? (
-                        <Badge variant="light" tt="none" size="sm">
-                          {formatLogicalType(db.type)}
-                        </Badge>
-                      ) : (
-                        <Badge variant="light" color="red" tt="none" size="sm">
-                          {t('database.unsupported')}
-                        </Badge>
-                      ))}
-                  </Table.Td>
-                  <Table.Td>
-                    {col && <TextInput size="xs" value={col.clientName} onChange={(e) => update(name, { clientName: e.currentTarget.value })} aria-label={t('profiles.clientColumnName')} />}
-                  </Table.Td>
-                  <Table.Td>
-                    {col && (
-                      <Select
-                        size="xs"
-                        w={170}
-                        data={modes.map((m) => ({ value: m, label: modeText(t, m) }))}
-                        value={col.mode}
-                        onChange={(v) => v && update(name, { mode: v as ColumnMode })}
-                        allowDeselect={false}
-                        aria-label={t('profiles.mode')}
-                      />
+    <Table.ScrollContainer minWidth={760}>
+      <Table verticalSpacing={4} striped>
+        <Table.Thead>
+          <Table.Tr>
+            <Table.Th w={36} />
+            <Table.Th>{t('profiles.column')}</Table.Th>
+            <Table.Th>{t('profiles.type')}</Table.Th>
+            <Table.Th>{t('profiles.clientColumnName')}</Table.Th>
+            <Table.Th>{t('profiles.mode')}</Table.Th>
+            <Table.Th>{t('profiles.columnPolicy')}</Table.Th>
+          </Table.Tr>
+        </Table.Thead>
+        <Table.Tbody>
+          {rows.map(({ name, db }) => {
+            const col = selected.get(name);
+            const isPk = pk.has(name);
+            const writable = col !== undefined && acceptsFromClient(effectiveDirection(table, col));
+            return (
+              <Table.Tr key={name} style={{ opacity: col ? 1 : 0.6 }}>
+                <Table.Td>
+                  <Tooltip label={t('profiles.keyAlwaysSynced')} disabled={!isPk}>
+                    <Checkbox
+                      aria-label={name}
+                      checked={col !== undefined}
+                      // The key must be synchronized; it can still be unticked if it is (wrongly) missing.
+                      disabled={isPk && col !== undefined}
+                      onChange={(e) => toggle(name, e.currentTarget.checked)}
+                    />
+                  </Tooltip>
+                </Table.Td>
+                <Table.Td>
+                  <Group gap={4} wrap="nowrap">
+                    <Text size="sm" fw={isPk ? 600 : undefined}>
+                      {name}
+                    </Text>
+                    {isPk && <IconKey size={14} color="var(--mantine-color-yellow-6)" />}
+                    {db?.autoIncrement && (
+                      <Badge size="xs" variant="light" color="gray">
+                        {t('database.autoIncrement')}
+                      </Badge>
                     )}
-                  </Table.Td>
-                  <Table.Td>
-                    {col && writable && (
-                      <Select
-                        size="xs"
-                        w={170}
-                        data={[{ value: '', label: t('profiles.tablePolicy') }, ...CONFLICT_POLICIES.map((p) => ({ value: p, label: policyText(t, p) }))]}
-                        value={col.conflictPolicy ?? ''}
-                        onChange={(v) => update(name, { conflictPolicy: v ? (v as ConflictPolicy) : null })}
-                        allowDeselect={false}
-                        aria-label={t('profiles.columnPolicy')}
-                      />
+                    {db?.generated && (
+                      <Badge size="xs" variant="light" color="gray">
+                        {t('database.generated')}
+                      </Badge>
                     )}
-                  </Table.Td>
-                </Table.Tr>
-              );
-            })}
-          </Table.Tbody>
-        </Table>
-      </Table.ScrollContainer>
-    </Stack>
+                    {!db && (
+                      <Badge size="xs" variant="light" color="red">
+                        {t('profiles.columnGone')}
+                      </Badge>
+                    )}
+                  </Group>
+                </Table.Td>
+                <Table.Td>
+                  {db &&
+                    (db.type ? (
+                      <Badge variant="light" tt="none" size="sm">
+                        {formatLogicalType(db.type)}
+                      </Badge>
+                    ) : (
+                      <Badge variant="light" color="red" tt="none" size="sm">
+                        {t('database.unsupported')}
+                      </Badge>
+                    ))}
+                </Table.Td>
+                <Table.Td>
+                  {col && <TextInput size="xs" value={col.clientName} onChange={(e) => update(name, { clientName: e.currentTarget.value })} aria-label={t('profiles.clientColumnName')} />}
+                </Table.Td>
+                <Table.Td>
+                  {col && (
+                    <Select
+                      size="xs"
+                      w={170}
+                      data={modes.map((m) => ({ value: m, label: modeText(t, m) }))}
+                      value={col.mode}
+                      onChange={(v) => v && update(name, { mode: v as ColumnMode })}
+                      allowDeselect={false}
+                      aria-label={t('profiles.mode')}
+                    />
+                  )}
+                </Table.Td>
+                <Table.Td>
+                  {col && writable && (
+                    <Select
+                      size="xs"
+                      w={170}
+                      data={[{ value: '', label: t('profiles.tablePolicy') }, ...CONFLICT_POLICIES.map((p) => ({ value: p, label: policyText(t, p) }))]}
+                      value={col.conflictPolicy ?? ''}
+                      onChange={(v) => update(name, { conflictPolicy: v ? (v as ConflictPolicy) : null })}
+                      allowDeselect={false}
+                      aria-label={t('profiles.columnPolicy')}
+                    />
+                  )}
+                </Table.Td>
+              </Table.Tr>
+            );
+          })}
+        </Table.Tbody>
+      </Table>
+    </Table.ScrollContainer>
   );
 }
 

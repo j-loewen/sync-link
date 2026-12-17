@@ -33,7 +33,7 @@ import { ConfirmModal } from '../components/ConfirmModal';
 import { HistoryModal } from '../components/profile/HistoryModal';
 import { IssueList } from '../components/profile/IssueList';
 import { PublishModal } from '../components/profile/PublishModal';
-import { TableEditor } from '../components/profile/TableEditor';
+import { TableEditor, type TableTab } from '../components/profile/TableEditor';
 import { useDatabaseSchema, useDatabaseStatus } from '../database';
 import { tableId, tableLabel } from '../lib/format';
 import { clientName, directionText } from '../lib/profile-text';
@@ -79,6 +79,7 @@ function Editor({ saved, selectedTable }: { saved: ProfileDto; selectedTable: st
   const [publishing, setPublishing] = useState(false);
   const [history, setHistory] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [tab, setTab] = useState<TableTab>('settings');
 
   // Leaving with unsaved changes asks first (other pages and closing the tab; switching tables is fine).
   useBlocker({
@@ -233,6 +234,9 @@ function Editor({ saved, selectedTable }: { saved: ProfileDto; selectedTable: st
                 table={current}
                 dbTable={dbTables.find((d) => d.name === current.name && d.schema === current.schema)}
                 variables={variables.data ?? []}
+                issues={issues.filter((i) => i.table === current.name)}
+                tab={tab}
+                onTab={setTab}
                 onChange={(next) => updateTable(current.name, next)}
                 onRemove={() => removeTable(current.name)}
               />

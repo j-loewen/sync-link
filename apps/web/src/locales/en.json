@@ -261,6 +261,7 @@
     "noMoreTables": "No more tables",
     "noTables": "No tables yet. Add one above.",
     "removeTable": "Remove from profile",
+    "tabSettings": "Settings",
     "clientTableName": "Name on the device",
     "clientNameHint": "Letters, digits and underscore",
     "direction": "Direction",
