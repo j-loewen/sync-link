@@ -91,8 +91,9 @@ keep the query to the columns sync-link needs.
 ## Sync profiles
 
 A **sync profile** says what a user's devices get: which tables and columns, which rows, and which
-changes they may send back. Every user has at most one profile; set it on the user's page or in the
-profile's **Users** box. A user without a profile synchronizes nothing.
+changes they may send back. Every user has at most one profile; set it on the user's page or with
+the pencil next to the profile's name (**Edit profile**: name, description and users, saved at once).
+A user without a profile synchronizes nothing.
 
 For each table of a profile:
 

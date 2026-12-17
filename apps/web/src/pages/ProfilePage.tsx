@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import {
   ActionIcon,
   Alert,
@@ -10,20 +10,21 @@ import {
   Group,
   Loader,
   Menu,
+  Modal,
   MultiSelect,
   NavLink,
   Select,
-  SimpleGrid,
   Stack,
   Text,
   TextInput,
   Textarea,
   Title,
   Tooltip,
+  UnstyledButton,
 } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
-import { IconAlertTriangle, IconArrowLeft, IconDots, IconHistory, IconPlus, IconSend, IconTrash } from '@tabler/icons-react';
+import { IconAlertTriangle, IconArrowLeft, IconDots, IconHistory, IconPencil, IconPlus, IconSend, IconTrash, IconUsers } from '@tabler/icons-react';
 import { Link, useBlocker, useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import type { DbTable, ProfileDto, ProfileTable } from '@sync-link/protocol';
@@ -61,13 +62,10 @@ export function ProfilePage({ profileId, table }: { profileId: string; table: st
   );
 }
 
-interface Draft {
-  name: string;
-  description: string;
-  tables: ProfileTable[];
-}
+/** The page edits the tables; name, description and users are changed in the Edit modal and saved at once. */
+type Draft = ProfileTable[];
 
-const toDraft = (p: ProfileDto): Draft => ({ name: p.name, description: p.description, tables: p.tables });
+const toDraft = (p: ProfileDto): Draft => p.tables;
 
 function Editor({ saved, selectedTable }: { saved: ProfileDto; selectedTable: string | undefined }) {
   const { t } = useTranslation();
@@ -80,6 +78,7 @@ function Editor({ saved, selectedTable }: { saved: ProfileDto; selectedTable: st
   const dirty = JSON.stringify(draft) !== JSON.stringify(toDraft(saved));
   const [publishing, setPublishing] = useState(false);
   const [history, setHistory] = useState(false);
+  const [editing, setEditing] = useState(false);
 
   // Leaving with unsaved changes asks first (other pages and closing the tab; switching tables is fine).
   useBlocker({
@@ -87,23 +86,23 @@ function Editor({ saved, selectedTable }: { saved: ProfileDto; selectedTable: st
     enableBeforeUnload: () => dirty,
   });
 
-  const [debouncedTables] = useDebouncedValue(draft.tables, 400);
+  const [debouncedTables] = useDebouncedValue(draft, 400);
   const validation = useProfileValidation(debouncedTables);
   const issues = validation.data?.issues ?? [];
 
   const dbTables = schema.data?.tables ?? [];
-  const current = draft.tables.find((tb) => tb.name === selectedTable) ?? draft.tables[0];
+  const current = draft.find((tb) => tb.name === selectedTable) ?? draft[0];
   const select = (name: string) => void navigate({ to: '/profiles/$profileId', params: { profileId: saved.id }, search: { table: name } });
 
-  const updateTable = (name: string, next: ProfileTable) => setDraft((d) => ({ ...d, tables: d.tables.map((tb) => (tb.name === name ? next : tb)) }));
-  const removeTable = (name: string) => setDraft((d) => ({ ...d, tables: d.tables.filter((tb) => tb.name !== name) }));
+  const updateTable = (name: string, next: ProfileTable) => setDraft((d) => d.map((tb) => (tb.name === name ? next : tb)));
+  const removeTable = (name: string) => setDraft((d) => d.filter((tb) => tb.name !== name));
   const addTable = (db: DbTable) => {
-    setDraft((d) => ({ ...d, tables: [...d.tables, newProfileTable(db)] }));
+    setDraft((d) => [...d, newProfileTable(db)]);
     select(db.name);
   };
 
   const submit = () =>
-    save.mutate(draft, {
+    save.mutate({ name: saved.name, description: saved.description, tables: draft }, {
       onSuccess: (p) => {
         setDraft(toDraft(p));
         notifications.show({ color: 'teal', message: t('profiles.saved') });
@@ -117,8 +116,20 @@ function Editor({ saved, selectedTable }: { saved: ProfileDto; selectedTable: st
   return (
     <Stack>
       <Group justify="space-between" align="flex-start">
-        <Stack gap={4}>
-          <Title order={2}>{draft.name || saved.name}</Title>
+        <Stack gap={4} style={{ minWidth: 0, flex: 1 }}>
+          <Group gap={6} wrap="nowrap">
+            <Title order={2}>{saved.name}</Title>
+            <Tooltip label={t('profiles.edit')}>
+              <ActionIcon variant="subtle" color="gray" aria-label={t('profiles.edit')} onClick={() => setEditing(true)}>
+                <IconPencil size={18} />
+              </ActionIcon>
+            </Tooltip>
+          </Group>
+          {saved.description && (
+            <Text size="sm" c="dimmed" lineClamp={2} maw={800}>
+              {saved.description}
+            </Text>
+          )}
           <Group gap="xs">
             {validation.isFetching && <Loader size="xs" />}
             {errors > 0 ? (
@@ -143,6 +154,7 @@ function Editor({ saved, selectedTable }: { saved: ProfileDto; selectedTable: st
               </Badge>
             )}
             <PublishedBadges profile={saved} />
+            <UsersSummary profile={saved} onClick={() => setEditing(true)} />
           </Group>
         </Stack>
         <Group>
@@ -162,24 +174,14 @@ function Editor({ saved, selectedTable }: { saved: ProfileDto; selectedTable: st
               {t('publish.open')}
             </Button>
           </Tooltip>
-          <ProfileMenu profile={saved} onHistory={() => setHistory(true)} />
+          <ProfileMenu profile={saved} onEdit={() => setEditing(true)} onHistory={() => setHistory(true)} />
         </Group>
       </Group>
       {save.isError && <Alert color="red">{errorMessage(save.error)}</Alert>}
       <PublishModal profileId={saved.id} opened={publishing} onClose={() => setPublishing(false)} />
+      <EditProfileModal profile={saved} opened={editing} onClose={() => setEditing(false)} />
       <HistoryModal profileId={saved.id} opened={history} dirty={dirty} onClose={() => setHistory(false)} onRestored={(p) => setDraft(toDraft(p))} />
       {general.length > 0 && <IssueList issues={general} />}
-
-      <SimpleGrid cols={{ base: 1, md: 2 }}>
-        <Card withBorder>
-          <Stack gap="sm">
-            <Title order={4}>{t('profiles.general')}</Title>
-            <TextInput label={t('profiles.name')} required maxLength={100} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.currentTarget.value })} />
-            <Textarea label={t('profiles.description')} autosize minRows={2} maxLength={1000} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.currentTarget.value })} />
-          </Stack>
-        </Card>
-        <AssignedUsers profile={saved} />
-      </SimpleGrid>
 
       {status.data && status.data.state !== 'connected' && (
         <Alert color="orange" icon={<IconAlertTriangle size={18} />}>
@@ -191,14 +193,14 @@ function Editor({ saved, selectedTable }: { saved: ProfileDto; selectedTable: st
         <Grid.Col span={{ base: 12, md: 3 }}>
           <Card withBorder p="xs">
             <Stack gap="xs">
-              <AddTable dbTables={dbTables} profileTables={draft.tables} onAdd={addTable} />
-              {draft.tables.length === 0 && (
+              <AddTable dbTables={dbTables} profileTables={draft} onAdd={addTable} />
+              {draft.length === 0 && (
                 <Text size="sm" c="dimmed" p="xs">
                   {t('profiles.noTables')}
                 </Text>
               )}
               <div>
-                {draft.tables.map((tb) => {
+                {draft.map((tb) => {
                   const own = issues.filter((i) => i.table === tb.name);
                   const err = own.some((i) => i.severity === 'error');
                   return (
@@ -279,26 +281,90 @@ function AddTable({ dbTables, profileTables, onAdd }: { dbTables: DbTable[]; pro
   );
 }
 
-function AssignedUsers({ profile }: { profile: ProfileDto }) {
+/** The users of the profile, in one line under the title; opens the Edit modal. */
+function UsersSummary({ profile, onClick }: { profile: ProfileDto; onClick: () => void }) {
   const { t } = useTranslation();
   const users = useUsers();
-  const setUsers = useSetProfileUsers(profile.id);
-  const others = useMemo(() => new Map((users.data ?? []).filter((u) => u.profileId && u.profileId !== profile.id).map((u) => [u.id, u])), [users.data, profile.id]);
+  if (!users.data) return null;
+  const names = profile.userIds.map((id) => users.data.find((u) => u.id === id)?.username).filter((n): n is string => n !== undefined);
+  const shown = names.slice(0, 3).join(', ');
+  const extra = names.length - 3;
   return (
-    <Card withBorder>
-      <Stack gap="sm">
-        <Title order={4}>{t('profiles.users')}</Title>
+    <Tooltip label={extra > 0 ? names.join(', ') : t('profiles.assignedUsers')} multiline maw={400}>
+      <UnstyledButton onClick={onClick}>
+        <Group gap={4} wrap="nowrap">
+          <IconUsers size={14} />
+          <Text size="sm" c={names.length === 0 ? 'dimmed' : undefined}>
+            {names.length === 0 ? t('profiles.noUsers') : extra > 0 ? `${shown} ${t('profiles.moreUsers', { count: extra })}` : shown}
+          </Text>
+        </Group>
+      </UnstyledButton>
+    </Tooltip>
+  );
+}
+
+/** Name, description and users; saved at once (the page's unsaved table changes stay as they are). */
+function EditProfileModal({ profile, opened, onClose }: { profile: ProfileDto; opened: boolean; onClose: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <Modal opened={opened} onClose={onClose} title={t('profiles.edit')}>
+      {/* The modal unmounts its content when closed: the form starts from the profile on every open. */}
+      <EditProfileForm profile={profile} onDone={onClose} />
+    </Modal>
+  );
+}
+
+function EditProfileForm({ profile, onDone }: { profile: ProfileDto; onDone: () => void }) {
+  const { t } = useTranslation();
+  const save = useSaveProfile(profile.id);
+  const setUsers = useSetProfileUsers(profile.id);
+  const users = useUsers();
+  const [name, setName] = useState(profile.name);
+  const [description, setDescription] = useState(profile.description);
+  const [userIds, setUserIds] = useState(profile.userIds);
+  const others = useMemo(() => new Map((users.data ?? []).filter((u) => u.profileId && u.profileId !== profile.id).map((u) => [u.id, u])), [users.data, profile.id]);
+  const usersChanged = [...userIds].sort().join() !== [...profile.userIds].sort().join();
+  const pending = save.isPending || setUsers.isPending;
+  const error = save.error ?? setUsers.error;
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    try {
+      // The stored draft tables go along unchanged: saving replaces the whole draft.
+      if (name !== profile.name || description !== profile.description) await save.mutateAsync({ name, description, tables: profile.tables });
+      if (usersChanged) await setUsers.mutateAsync(userIds);
+      notifications.show({ color: 'teal', message: t('profiles.saved') });
+      onDone();
+    } catch {
+      // Shown in the form (error).
+    }
+  };
+
+  return (
+    <form onSubmit={(e) => void submit(e)}>
+      <Stack>
+        {error && <Alert color="red">{errorMessage(error)}</Alert>}
+        <TextInput label={t('profiles.name')} required autoFocus maxLength={100} value={name} onChange={(e) => setName(e.currentTarget.value)} />
+        <Textarea label={t('profiles.description')} autosize minRows={2} maxLength={1000} value={description} onChange={(e) => setDescription(e.currentTarget.value)} />
         <MultiSelect
           label={t('profiles.assignedUsers')}
           description={t('profiles.assignedUsersHint')}
           searchable
           data={(users.data ?? []).map((u) => ({ value: u.id, label: others.has(u.id) ? `${u.username} (${t('profiles.hasOtherProfile')})` : u.username }))}
-          value={profile.userIds}
-          onChange={(ids) => setUsers.mutate(ids, { onError: (err) => notifications.show({ color: 'red', message: errorMessage(err) }) })}
-          disabled={users.isPending || setUsers.isPending}
+          value={userIds}
+          onChange={setUserIds}
+          disabled={users.isPending}
         />
+        <Group justify="flex-end">
+          <Button variant="default" onClick={onDone}>
+            {t('common.cancel')}
+          </Button>
+          <Button type="submit" loading={pending}>
+            {t('common.save')}
+          </Button>
+        </Group>
       </Stack>
-    </Card>
+    </form>
   );
 }
 
@@ -326,7 +392,7 @@ function PublishedBadges({ profile }: { profile: ProfileDto }) {
   );
 }
 
-function ProfileMenu({ profile, onHistory }: { profile: ProfileDto; onHistory: () => void }) {
+function ProfileMenu({ profile, onEdit, onHistory }: { profile: ProfileDto; onEdit: () => void; onHistory: () => void }) {
   const { t } = useTranslation();
   const remove = useDeleteProfile();
   const navigate = useNavigate();
@@ -340,6 +406,9 @@ function ProfileMenu({ profile, onHistory }: { profile: ProfileDto; onHistory: (
           </ActionIcon>
         </Menu.Target>
         <Menu.Dropdown>
+          <Menu.Item leftSection={<IconPencil size={16} />} onClick={onEdit}>
+            {t('profiles.edit')}
+          </Menu.Item>
           <Menu.Item leftSection={<IconHistory size={16} />} onClick={onHistory}>
             {t('history.title')}
           </Menu.Item>
