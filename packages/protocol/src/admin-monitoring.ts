@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { DatabaseStatus } from './admin-database';
+import type { DeviceDto } from './admin-users';
 
 /** Admin API: the sync log, the dashboard and pruning (monitoring). */
 
@@ -87,6 +88,35 @@ export type DashboardProblem =
   | { kind: 'conflicts'; count: number }
   | { kind: 'device_errors'; devices: number; errors: number };
 
+/** A profile users have, and how many of their devices run its latest published version. */
+export interface DashboardProfile {
+  id: string;
+  name: string;
+  /** Latest published version; null: not published yet. */
+  version: number | null;
+  /** Devices of its users (blocked ones not counted). */
+  devices: number;
+  /** Of those, devices whose last handshake moved them to the latest version. */
+  upToDate: number;
+}
+
+/** The target database at a glance. */
+export interface DashboardDatabase {
+  state: DatabaseStatus['state'];
+  type: DatabaseStatus['type'];
+  error: string | null;
+  /** Null while the database cannot be read. */
+  tracking: {
+    /** Tables tracked without problems, and tracked ones that need a repair. */
+    tables: number;
+    broken: number;
+    /** The change counter (null before tracking was installed). */
+    version: number | null;
+    /** Latest recorded change of any table. */
+    lastChangeAt: string | null;
+  } | null;
+}
+
 /** GET /api/dashboard */
 export interface DashboardDto {
   devices: { total: number; online: number; syncedToday: number; blocked: number };
@@ -95,4 +125,13 @@ export interface DashboardDto {
   last24h: { syncs: number; pushes: number; changesPulled: number; errors: number; failedSignIns: number };
   problems: DashboardProblem[];
   lastPrune: PruneResult | null;
+  /** Conflicts waiting for the admin's decision. */
+  conflicts: number;
+  /** The devices that synchronized last, newest first (a few). */
+  recentSyncs: DeviceDto[];
+  /** The latest failed device requests, newest first (a few). */
+  recentErrors: SyncLogEntryDto[];
+  /** Profiles with users, by name. */
+  profiles: DashboardProfile[];
+  database: DashboardDatabase;
 }

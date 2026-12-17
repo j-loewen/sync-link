@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { DashboardDto, DeviceDto, PruneResult, SyncLogPage, TrackingOverview } from '@sync-link/protocol';
 import { devices, syncLog } from '../src/db/schema';
 import { deviceClient } from './helpers';
-import { TABLES, world, type World } from './sync-world';
+import { TABLES, TRACKED, world, type World } from './sync-world';
 
 const log = async (w: World, query = '') => (await w.browser.get(`/api/sync-log${query}`)).json() as SyncLogPage;
 const deviceList = async (w: World) => (await w.browser.get('/api/devices')).json() as DeviceDto[];
@@ -112,6 +112,19 @@ describe('the dashboard', () => {
     expect(dto.users).toEqual({ total: 1, disabled: 0 });
     expect(dto.last24h).toMatchObject({ syncs: 1, errors: 0, failedSignIns: 0 });
     expect(dto.problems).toEqual([]);
+    expect(dto.conflicts).toBe(0);
+    expect(dto.recentSyncs).toHaveLength(1);
+    expect(dto.recentSyncs[0]).toMatchObject({ name: 'Test tablet', username: 'anna', synced: { profileName: 'Field service', version: 1 }, online: false, lastError: null });
+    expect(dto.recentErrors).toEqual([]);
+    expect(dto.profiles).toEqual([{ id: w.profile.id, name: 'Field service', version: 1, devices: 1, upToDate: 1 }]);
+    expect(dto.database).toMatchObject({ state: 'connected', error: null, tracking: { tables: TRACKED.length, broken: 0 } });
+    expect(dto.database.tracking!.version).toBeGreaterThan(0);
+
+    // A new version: the device is behind until it synchronizes.
+    await w.publish(TABLES.slice(0, 2));
+    expect((await board(w)).profiles[0]).toMatchObject({ version: 2, devices: 1, upToDate: 0 });
+    await d.sync();
+    expect((await board(w)).profiles[0]).toMatchObject({ version: 2, upToDate: 1 });
 
     await deviceClient(w.sync, 'x').login('anna', 'nope-nope');
     await d.http.post('/sync/v1/snapshot', { token: d.token, table: 'nope', limit: 10 });
@@ -120,9 +133,15 @@ describe('the dashboard', () => {
     dto = await board(w);
     expect(dto.last24h).toMatchObject({ errors: 1, failedSignIns: 1 });
     expect(dto.problems).toEqual([
-      { kind: 'tracking', tables: 1 },
       { kind: 'device_errors', devices: 1, errors: 1 },
     ]);
+    // Newest first; a failed sign-in is not tied to a device.
+    expect(dto.recentErrors.map((e) => [e.code, e.deviceName])).toEqual([
+      ['unknown_table', 'Test tablet'],
+      ['wrong_login', ''],
+    ]);
+    expect(dto.recentSyncs[0]!.lastError).toMatchObject({ code: 'unknown_table' });
+    expect(dto.database.tracking).toMatchObject({ tables: TRACKED.length - 1 });
   });
 });
 

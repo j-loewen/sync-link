@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, sql } from 'drizzle-orm';
 import type { DeviceDto, SyncLogEntryDto, UpdateDeviceInput } from '@sync-link/protocol';
 import type { Db } from '../db';
 import { devices, profiles, syncUsers, type DeviceRow, type SyncUserRow } from '../db/schema';
@@ -46,6 +46,12 @@ function toDto({ device: d, username, profileName }: ListRow, status: DeviceStat
 function withStatus(db: Db, rows: ListRow[], online: ReadonlySet<string>): DeviceDto[] {
   const status = { online, lastErrors: lastErrors(db, rows.map((r) => r.device.id)) };
   return rows.map((r) => toDto(r, status));
+}
+
+/** The devices that synchronized last, newest first. */
+export function recentlySynced(db: Db, online: ReadonlySet<string>, limit: number): DeviceDto[] {
+  const rows = listQuery(db).where(isNotNull(devices.lastSyncAt)).orderBy(desc(devices.lastSyncAt)).limit(limit).all();
+  return withStatus(db, rows, online);
 }
 
 /** All devices, or those of one user; most recently seen first. `online`: devices connected live. */

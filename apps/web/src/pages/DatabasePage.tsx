@@ -41,7 +41,7 @@ function stateLabel(t: TFunction, state: DatabaseStatus['state']): string {
 }
 
 /** Database types by name; DB_TYPES grows one dialect at a time. */
-function typeLabel(t: TFunction, type: NonNullable<DatabaseStatus['type']>): string {
+export function typeLabel(t: TFunction, type: NonNullable<DatabaseStatus['type']>): string {
   switch (type) {
     case 'sqlite':
       return t('database.types.sqlite');
