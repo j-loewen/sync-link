@@ -95,7 +95,7 @@ export async function dashboard(
   if (source.config.enabled && source.lastRefresh && !source.lastRefresh.ok) problems.push({ kind: 'user_source', error: source.lastRefresh.error });
   const conflicts = openConflictCount(db);
   if (conflicts > 0) problems.push({ kind: 'conflicts', count: conflicts });
-  if (log.errorDevices > 0) problems.push({ kind: 'device_errors', devices: log.errorDevices, errors: log.errors });
+  if (log.errorDevices > 0) problems.push({ kind: 'device_errors', devices: log.errorDevices, errors: log.deviceErrors });
 
   return {
     devices: deviceCounts,

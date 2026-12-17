@@ -166,7 +166,9 @@ export function lastDay(db: Db, now = Date.now()) {
       syncs: sql<number>`coalesce(sum(${syncLog.kind} = 'handshake' and ${syncLog.ok}), 0)`,
       pushes: sql<number>`coalesce(sum(${syncLog.kind} = 'push' and ${syncLog.ok}), 0)`,
       changesPulled: sql<number>`coalesce(sum(case when ${syncLog.kind} = 'pull' and ${syncLog.ok} then json_extract(${syncLog.details}, '$.changes') end), 0)`,
-      errors: sql<number>`coalesce(sum(not ${syncLog.ok} and ${syncLog.kind} <> 'sign_in'), 0)`,
+      // Every failed request, failed sign-ins included; deviceErrors: those of signed-in devices.
+      errors: sql<number>`coalesce(sum(not ${syncLog.ok}), 0)`,
+      deviceErrors: sql<number>`coalesce(sum(not ${syncLog.ok} and ${syncLog.kind} <> 'sign_in'), 0)`,
       failedSignIns: sql<number>`coalesce(sum(not ${syncLog.ok} and ${syncLog.kind} = 'sign_in'), 0)`,
       errorDevices: sql<number>`count(distinct case when not ${syncLog.ok} and ${syncLog.kind} <> 'sign_in' then ${syncLog.deviceId} end)`,
     })

@@ -121,7 +121,7 @@ export interface DashboardDatabase {
 export interface DashboardDto {
   devices: { total: number; online: number; syncedToday: number; blocked: number };
   users: { total: number; disabled: number };
-  /** Entries of the sync log in the last 24 hours. */
+  /** Entries of the sync log in the last 24 hours; errors: every failed request, failedSignIns among them. */
   last24h: { syncs: number; pushes: number; changesPulled: number; errors: number; failedSignIns: number };
   problems: DashboardProblem[];
   lastPrune: PruneResult | null;

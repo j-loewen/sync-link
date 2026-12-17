@@ -131,7 +131,7 @@ describe('the dashboard', () => {
     // A table of the profile without tracking: its changes never reach devices.
     expect((await w.browser.post('/api/tracking/uninstall', { tables: [{ name: 'products' }], force: true })).statusCode).toBe(200);
     dto = await board(w);
-    expect(dto.last24h).toMatchObject({ errors: 1, failedSignIns: 1 });
+    expect(dto.last24h).toMatchObject({ errors: 2, failedSignIns: 1 });
     expect(dto.problems).toEqual([
       { kind: 'device_errors', devices: 1, errors: 1 },
     ]);

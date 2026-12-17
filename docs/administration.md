@@ -220,7 +220,8 @@ why, a click opens its entries in the sync log.
 The **Dashboard** lists what needs attention now: the database cannot be used, tables devices get
 are not tracked, the user source fails, conflicts wait for a decision, devices had failed requests in
 the last 24 hours. Below it are the numbers of the last 24 hours (devices online and synchronized,
-syncs, pushes, pulled changes, failures and failed sign-ins) and the conflicts waiting for a decision.
+syncs, pushes, pulled changes, failed requests including failed sign-ins) and the conflicts waiting
+for a decision.
 
 Further down:
 
