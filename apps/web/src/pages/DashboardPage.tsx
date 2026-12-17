@@ -51,9 +51,12 @@ export function DashboardPage() {
           value={d.last24h.errors}
           color={d.last24h.errors > 0 ? 'red' : undefined}
           hint={
-            <Anchor size="xs" renderRoot={(props) => <Link {...props} to="/sync-log" search={{ errors: true }} />}>
-              {t('dashboard.failedSignIns', { count: d.last24h.failedSignIns })}
-            </Anchor>
+            // Named only when there are some.
+            d.last24h.failedSignIns > 0 && (
+              <Anchor size="xs" renderRoot={(props) => <Link {...props} to="/sync-log" search={{ errors: true }} />}>
+                {t('dashboard.failedSignIns', { count: d.last24h.failedSignIns })}
+              </Anchor>
+            )
           }
         />
         <Stat
