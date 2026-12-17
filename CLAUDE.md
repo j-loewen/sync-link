@@ -5,8 +5,6 @@ apps) in sync with small client libraries on mobile/desktop devices. Fastify + S
 the server's own config, React + Mantine admin SPA, npm workspaces `@sync-link/*`. The setup copies
 `D:\Projects\docker\magpie`; look there for proven patterns (auth, sessions, CSRF, i18n tests).
 
-The milestone plan is in `docs/roadmap.md`. Work milestone by milestone; each ends runnable and tested.
-
 ## Commands
 
 ```sh

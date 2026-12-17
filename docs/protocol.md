@@ -86,8 +86,6 @@ Signs the device out (`204`); its token stops working.
 Forget only the token the refused request carried: a sync that began before the user signed in again
 must not sign out the new session when its old token is refused.
 
-Live notifications follow in milestone 9 (see [roadmap.md](roadmap.md)).
-
 ## Device schema
 
 What a device database holds is published from the user's sync profile as numbered versions. The

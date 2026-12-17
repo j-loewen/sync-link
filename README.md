@@ -12,8 +12,6 @@ Keeps a server database and the local databases of offline-capable apps in sync.
   TypeScript with SQLite for Node, a Cordova plugin, and .NET with SQLite or SQL Server
   ([docs/clients.md](docs/clients.md)).
 
-Status: early development — see [docs/roadmap.md](docs/roadmap.md).
-
 ## Run it
 
 On the Docker host:

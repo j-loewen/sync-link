@@ -9,7 +9,7 @@ import { ChangePasswordModal } from './ChangePasswordModal';
 import { Logo } from './Logo';
 import { ThemeToggle } from './ThemeToggle';
 
-/** Sections of the admin UI; each milestone adds its own (database, users, devices, profiles, ...). */
+/** Sections of the admin UI. */
 const NAV = [
   { to: '/', labelKey: 'nav.dashboard', icon: IconLayoutDashboard },
   { to: '/database', labelKey: 'nav.database', icon: IconDatabase },
