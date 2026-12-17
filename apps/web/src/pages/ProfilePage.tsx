@@ -233,6 +233,7 @@ function Editor({ saved, selectedTable }: { saved: ProfileDto; selectedTable: st
                 key={current.name}
                 table={current}
                 dbTable={dbTables.find((d) => d.name === current.name && d.schema === current.schema)}
+                connected={status.data?.state === 'connected'}
                 variables={variables.data ?? []}
                 issues={issues.filter((i) => i.table === current.name)}
                 tab={tab}

@@ -34,14 +34,29 @@ import {
 } from '@sync-link/protocol';
 import { clientName, directionHint, directionText, modeText, policyText } from '../../lib/profile-text';
 import { PreviewModal } from './PreviewModal';
+import { TableTracking } from './TableTracking';
 
-/** The tabs of the editor: the table's settings (direction, policy, filter) or its columns. */
+/** The tabs of the editor: the table's settings (direction, policy, filter, tracking) or its columns. */
 export type TableTab = 'settings' | 'columns';
+
+/** Issues without a column that are fixed in the Settings tab: the name on the device, the filter, tracking. */
+const SETTINGS_ISSUES = new Set(['invalid_client_name', 'reserved_client_name', 'duplicate_client_table', 'unknown_variable', 'variable_in_quotes', 'filter_invalid', 'not_tracked', 'tracking_broken']);
+
+/**
+ * The tab an issue is fixed in: Columns for an issue about a column (insert defaults included),
+ * Settings for those above, none for issues about the table as a whole (shown above the editor only).
+ */
+export function issueTab(issue: ProfileIssue): TableTab | null {
+  if (issue.column) return 'columns';
+  return SETTINGS_ISSUES.has(issue.code) ? 'settings' : null;
+}
 
 interface Props {
   table: ProfileTable;
   /** Undefined when the database cannot be read or the table is gone. */
   dbTable: DbTable | undefined;
+  /** The database can be used (tracking is shown then). */
+  connected: boolean;
   variables: VariableDefinition[];
   /** Issues of this table; the tabs show how many concern them. */
   issues: ProfileIssue[];
@@ -53,7 +68,7 @@ interface Props {
 }
 
 /** Settings, columns, filter and insert defaults of one table of a profile, in two tabs. */
-export function TableEditor({ table, dbTable, variables, issues, tab, onTab, onChange, onRemove }: Props) {
+export function TableEditor({ table, dbTable, connected, variables, issues, tab, onTab, onChange, onRemove }: Props) {
   const { t } = useTranslation();
   const set = (patch: Partial<ProfileTable>) => onChange({ ...table, ...patch });
   const [previewing, setPreviewing] = useState(false);
@@ -82,7 +97,7 @@ export function TableEditor({ table, dbTable, variables, issues, tab, onTab, onC
 
         <Tabs value={tab} onChange={(v) => v && onTab(v as TableTab)}>
           <Tabs.List>
-            <Tabs.Tab value="settings" rightSection={<IssueCount issues={issues.filter((i) => !i.column)} />}>
+            <Tabs.Tab value="settings" rightSection={<IssueCount issues={issues.filter((i) => issueTab(i) === 'settings')} />}>
               {t('profiles.tabSettings')}
             </Tabs.Tab>
             <Tabs.Tab
@@ -92,7 +107,7 @@ export function TableEditor({ table, dbTable, variables, issues, tab, onTab, onC
                   <Badge size="xs" variant="light" color="gray">
                     {table.columns.length}
                   </Badge>
-                  <IssueCount issues={issues.filter((i) => i.column)} />
+                  <IssueCount issues={issues.filter((i) => issueTab(i) === 'columns')} />
                 </Group>
               }
             >
@@ -130,6 +145,7 @@ export function TableEditor({ table, dbTable, variables, issues, tab, onTab, onC
               </Text>
 
               <FilterInput value={table.filter} onChange={(filter) => set({ filter })} variables={variables} />
+              <TableTracking table={table} connected={connected} />
             </Stack>
           </Tabs.Panel>
 

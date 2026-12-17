@@ -262,6 +262,8 @@
     "noTables": "No tables yet. Add one above.",
     "removeTable": "Remove from profile",
     "tabSettings": "Settings",
+    "trackingHint": "Devices get the changes of tracked tables only.",
+    "allTracking": "All tables",
     "clientTableName": "Name on the device",
     "clientNameHint": "Letters, digits and underscore",
     "direction": "Direction",
@@ -320,8 +322,8 @@
     "variable_in_quotes": "{{name}} is inside quotes in the filter. Write it without quotes: its value is passed as a parameter.",
     "reserved_client_name": "\"{{name}}\": names on the device must not start with _sl_ (used by sync-link itself).",
     "filter_invalid": "The database does not accept the filter: {{message}}",
-    "not_tracked": "Changes of {{table}} are not tracked yet, so devices cannot get them. Track the table under Change tracking.",
-    "tracking_broken": "Tracking the changes of {{table}} needs a repair (Change tracking)."
+    "not_tracked": "Changes of {{table}} are not tracked yet, so devices cannot get them. Track the table in its Settings tab.",
+    "tracking_broken": "Tracking the changes of {{table}} needs a repair: see its Settings tab."
   },
   "publish": {
     "open": "Publish",

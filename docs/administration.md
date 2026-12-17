@@ -158,9 +158,9 @@ Versions are never changed or deleted, except with their profile.
 
 Devices only get changes that sync-link noticed. **Change tracking** lists every table of the
 database with its state and the profiles that use it; tables of profiles must be **tracked**
-(the profile editor warns about those that are not). **Track** installs triggers and a tracking
-table for it (see [databases.md](databases.md)); **Track n tables of profiles** does it for all
-tables of profiles that need it.
+(the profile editor warns about those that are not, and can track a table from its **Settings**
+tab). **Track** installs triggers and a tracking table for it (see [databases.md](databases.md));
+**Track n tables of profiles** does it for all tables of profiles that need it.
 
 - **Triggers missing** or **Key changed**: something changed the table (for example a migration of
   another application). Changes are not all noticed: **Repair** it. Devices then load the table again.

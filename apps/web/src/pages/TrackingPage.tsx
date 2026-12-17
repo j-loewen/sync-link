@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import type { TFunction } from 'i18next';
 import { ActionIcon, Alert, Anchor, Badge, Button, Card, Code, Group, Loader, Menu, Stack, Table, Text, TextInput, Title, Tooltip } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconAlertTriangle, IconDots, IconEraser, IconSearch, IconTrash } from '@tabler/icons-react';
@@ -10,40 +9,9 @@ import { errorMessage } from '../api';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { useDatabaseStatus } from '../database';
 import { tableLabel, timeAgo } from '../lib/format';
+import { TRACKING_STATE_COLOR, trackingStateHint, trackingStateText } from '../lib/tracking-text';
 import { usePrune } from '../monitoring';
 import { useInstallTracking, useRemoveTracking, useTracking, useUninstallTracking } from '../tracking';
-
-type State = TrackingTableDto['state'];
-
-const STATE_COLOR: Record<State, string> = { ok: 'teal', not_tracked: 'gray', triggers_missing: 'red', key_changed: 'red', table_missing: 'red' };
-
-function stateText(t: TFunction, state: State): string {
-  switch (state) {
-    case 'ok':
-      return t('tracking.state.ok');
-    case 'not_tracked':
-      return t('tracking.state.notTracked');
-    case 'triggers_missing':
-      return t('tracking.state.triggersMissing');
-    case 'key_changed':
-      return t('tracking.state.keyChanged');
-    case 'table_missing':
-      return t('tracking.state.tableMissing');
-  }
-}
-
-function stateHint(t: TFunction, state: State): string | null {
-  switch (state) {
-    case 'triggers_missing':
-      return t('tracking.hint.triggersMissing');
-    case 'key_changed':
-      return t('tracking.hint.keyChanged');
-    case 'table_missing':
-      return t('tracking.hint.tableMissing');
-    default:
-      return null;
-  }
-}
 
 const notifyError = (err: unknown) => notifications.show({ color: 'red', message: errorMessage(err) });
 
@@ -176,7 +144,7 @@ export function TrackingPage() {
                   </Table.Thead>
                   <Table.Tbody>
                     {rows.map((row) => {
-                      const hint = stateHint(t, row.state);
+                      const hint = trackingStateHint(t, row.state);
                       return (
                         <Table.Tr key={`${row.schema ?? ''}.${row.name}`}>
                           <Table.Td>
@@ -186,8 +154,8 @@ export function TrackingPage() {
                           </Table.Td>
                           <Table.Td>
                             <Tooltip label={hint} disabled={!hint} multiline w={320}>
-                              <Badge color={STATE_COLOR[row.state]} variant="light">
-                                {stateText(t, row.state)}
+                              <Badge color={TRACKING_STATE_COLOR[row.state]} variant="light">
+                                {trackingStateText(t, row.state)}
                               </Badge>
                             </Tooltip>
                           </Table.Td>
