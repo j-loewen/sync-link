@@ -1,0 +1,142 @@
+name: CI
+
+# Typecheck, tests and build; the tests on every supported database server; the .NET client.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch or pull request replaces a run still in progress.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Typecheck, test, build (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # 22: the minimum in package.json engines. 24: what the Docker image runs.
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  # The server and dialect tests against a database server (TEST_DB, docs/development.md). The
+  # servers come from docker-compose.dev-dbs.yml, the same ones as for development; the tests
+  # create a database of their own each, so the sample loaders of the compose file are not started.
+  databases:
+    name: Tests on ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: PostgreSQL
+            profile: pg
+            service: postgres
+            test-db: postgres
+            port: 5432
+            # Over TCP: during its first start the image runs a temporary server on the socket only.
+            ready: docker exec sync-link-dev-postgres pg_isready -h 127.0.0.1 -U postgres
+          - name: MySQL
+            profile: mysql
+            service: mysql
+            test-db: mysql
+            port: 3306
+            ready: docker exec sync-link-dev-mysql mysqladmin ping -h 127.0.0.1 -uroot -psync-link-dev --silent
+          - name: MariaDB
+            profile: mariadb
+            service: mariadb
+            test-db: mysql
+            port: 3307
+            ready: docker exec sync-link-dev-mariadb mariadb-admin ping -h 127.0.0.1 -uroot -psync-link-dev --silent
+          - name: SQL Server
+            profile: mssql
+            service: mssql
+            test-db: mssql
+            port: 1433
+            ready: docker exec sync-link-dev-mssql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Sync-link-dev1 -Q "SELECT 1"
+          - name: Oracle
+            profile: oracle
+            service: oracle
+            test-db: oracle
+            port: 1521
+            ready: docker exec sync-link-dev-oracle healthcheck.sh
+    env:
+      TEST_DB: ${{ matrix.test-db }}
+      TEST_DB_HOST: localhost
+      TEST_DB_PORT: ${{ matrix.port }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Start ${{ matrix.name }}
+        run: docker compose -f docker-compose.dev-dbs.yml --profile ${{ matrix.profile }} up -d ${{ matrix.service }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Wait for ${{ matrix.name }}
+        env:
+          READY: ${{ matrix.ready }}
+        run: |
+          for i in $(seq 1 150); do
+            bash -c "$READY" > /dev/null 2>&1 && exit 0
+            sleep 2
+          done
+          bash -c "$READY"
+      - run: npm test
+      - name: Database server log
+        if: failure()
+        run: docker compose -f docker-compose.dev-dbs.yml --profile ${{ matrix.profile }} logs ${{ matrix.service }}
+
+  # The C# client (clients/dotnet) against the built server. Linux: net8.0, with the SqlServerStore
+  # on SQL Server. Windows: net8.0 and net48 (.NET Framework exists only there), without SQL Server
+  # (no Linux containers on Windows runners).
+  dotnet:
+    name: .NET client (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Start SQL Server
+        if: runner.os == 'Linux'
+        run: |
+          docker compose -f docker-compose.dev-dbs.yml --profile mssql up -d mssql
+          echo "TEST_DB=mssql" >> "$GITHUB_ENV"
+          echo "TEST_DB_HOST=localhost" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+      - run: npm ci
+      - name: Wait for SQL Server
+        if: runner.os == 'Linux'
+        run: |
+          ready() { docker exec sync-link-dev-mssql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Sync-link-dev1 -Q "SELECT 1"; }
+          for i in $(seq 1 150); do
+            ready > /dev/null 2>&1 && exit 0
+            sleep 2
+          done
+          ready
+      - run: npm run test:dotnet

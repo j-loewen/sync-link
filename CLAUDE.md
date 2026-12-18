@@ -62,6 +62,7 @@ clients/dotnet/    the client in C# (SyncLink.sln): src/SyncLink.Client (SyncCli
                    base), src/SyncLink.Client.Sqlite, src/SyncLink.Client.SqlServer; tests/ (xUnit: fixtures, stores,
                    EndToEndTests against node apps/server/dist via ServerWorld.cs)
 samples/           sample.sql: sample business database (`npm run sample-db` creates it)
+.github/workflows/ ci.yml: typecheck, tests, build; the tests on every database server (docker-compose.dev-dbs.yml); .NET
 ```
 
 ## Rules

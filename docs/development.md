@@ -13,6 +13,11 @@ npm run build        # production bundle in apps/server/dist (server + admin UI 
 npm run test:dotnet  # the .NET client (clients/dotnet): needs the .NET SDK 8+ (on Windows also net48)
 ```
 
+GitHub Actions (`.github/workflows/ci.yml`) runs all of it on every push to `main` and every pull
+request: typecheck, tests and build on Node 22 and 24, the tests on each database server of
+`docker-compose.dev-dbs.yml` (the same images as below), and the .NET client on Linux (with SQL
+Server) and Windows (with net48).
+
 ## A target database for development
 
 ```sh
