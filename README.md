@@ -32,3 +32,9 @@ Open `http://<host>:8090` for the admin UI; devices sync against `http://<host>:
 - [docs/development.md](docs/development.md) — working on the code
 - [docs/clients.md](docs/clients.md) — the client libraries: using them in an app, writing a store
 - [docs/protocol.md](docs/protocol.md) — the device protocol, for client library authors
+
+## License
+
+The sync-link server (`apps/`, `packages/dialects`) is free software under the [GNU Affero General Public License v3.0](LICENSE.txt) or later. You may use, change and share it. If you run a changed version for others, for example as a service, you have to offer them its source code too.
+
+The client libraries and what they are built from (`clients/`, `packages/protocol`, `packages/core`) are under the [MIT License](clients/core/LICENSE.txt): use them in any app, open or closed source. Each of them carries its own `LICENSE.txt`.

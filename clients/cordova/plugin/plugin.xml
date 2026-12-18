@@ -6,6 +6,7 @@
 <plugin xmlns="http://apache.org/cordova/ns/plugins/1.0" id="sync-link-cordova" version="0.1.0">
   <name>sync-link</name>
   <description>Offline-first sync of a local SQLite database with a sync-link server.</description>
+  <license>MIT</license>
   <keywords>sync,offline,sqlite,sync-link</keywords>
 
   <engines>

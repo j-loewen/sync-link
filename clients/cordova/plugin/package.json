@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "sync-link for Cordova apps (window.syncLink); built from @sync-link/client-cordova",
   "private": true,
+  "license": "MIT",
   "cordova": {
     "id": "sync-link-cordova",
     "platforms": ["android", "ios", "browser"]

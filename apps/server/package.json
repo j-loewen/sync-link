@@ -2,6 +2,7 @@
   "name": "@sync-link/server",
   "version": "0.1.0",
   "private": true,
+  "license": "AGPL-3.0-or-later",
   "type": "module",
   "scripts": {
     "dev": "tsx watch --clear-screen=false --env-file-if-exists=.env.dev src/index.ts",

@@ -7,6 +7,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Version>0.1.0</Version>
     <Authors>sync-link</Authors>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <Description>Offline-first sync of a local database with a sync-link server.</Description>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <!-- Missing XML comments are not errors. -->
