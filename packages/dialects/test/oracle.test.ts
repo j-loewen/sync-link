@@ -262,6 +262,9 @@ describe.skipIf(!server)('oracle: filters', () => {
     expect(await left(['region_id = ', ' -- north'], [1], { column: 'id', value: 1 })).toBe(1);
     expect(await left(['1 = 1'], [], { column: 'email', value: 'nobody@example.com' })).toBe(all); // also rows without an address
     expect(await left(['1 = 1'], [], { column: 'name', value: 'Hotel Sonnenhof' })).toBe(all - 1);
+    // An exact match, even though strings are compared with LIKE (CLOBs: no <>).
+    expect(await left(['1 = 1'], [], { column: 'name', value: 'Hotel%' })).toBe(all);
+    expect(await left(['1 = 1'], [], { column: 'name', value: 'Hotel_Sonnenhof' })).toBe(all);
     expect(await d.checkFilter(customers, { sql: ['1 = 1'], params: [], without: { column: 'nope', value: 1 } })).not.toBeNull();
     // Yes/no columns.
     const technicians = (without?: { column: string; value: boolean }) =>

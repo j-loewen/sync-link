@@ -109,9 +109,11 @@ export class Params {
   private without(condition: string, w: SqlFilter['without']): string {
     if (!w) return condition;
     const column = quote(w.column);
-    // CHAR columns are padded with blanks.
-    const value = typeof w.value === 'string' ? `RTRIM(${column})` : column;
-    return `(${condition} AND (${column} IS NULL OR ${value} <> ${this.add(w.value)}))`;
+    if (typeof w.value !== 'string') return `(${condition} AND (${column} IS NULL OR ${column} <> ${this.add(w.value)}))`;
+    // Strings: LIKE (with its wildcards escaped) because CLOBs cannot be compared with <> (ORA-22848);
+    // RTRIM because CHAR columns are padded with blanks.
+    const value = this.add(w.value.replace(/[\\%_]/g, '\\$&'));
+    return `(${condition} AND (${column} IS NULL OR NOT (RTRIM(${column}) LIKE ${value} ESCAPE '\\')))`;
   }
 }
 
